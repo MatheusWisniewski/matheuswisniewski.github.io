@@ -501,7 +501,7 @@ function mountLab1TopologyPlayground(container) {
       } else if (isDst) {
         fill = 'var(--teal)';
         stroke = 'var(--teal)';
-        textFill = '#FFFFFF';
+        textFill = 'var(--accent-ink)';
       } else if (onPath) {
         fill = 'var(--surface-tint)';
         stroke = 'var(--accent)';
@@ -684,7 +684,7 @@ function mountLab2ScalingRace(container) {
     const N = N_STEPS[state.nIdx];
     const list = [
       { key: 'ring', color: 'var(--ink-subtle)', data: calcTopologyMetrics({ topology: 'ring', N }) },
-      { key: 'mesh2d', color: '#0369A1', data: calcTopologyMetrics({ topology: 'mesh2d', N }) },
+      { key: 'mesh2d', color: 'var(--accent)', data: calcTopologyMetrics({ topology: 'mesh2d', N }) },
       { key: 'torus2d', color: 'var(--teal)', data: calcTopologyMetrics({ topology: 'torus2d', N }) },
       { key: 'hypercube', color: 'var(--accent)', data: calcTopologyMetrics({ topology: 'hypercube', N }) },
       { key: 'fully-connected', color: 'var(--amber)', data: calcTopologyMetrics({ topology: 'fully-connected', N }) }
@@ -894,9 +894,9 @@ function mountLab3ClosSwitch(container) {
 
     // Draw representative 3 blocks per stage (top, middle, bottom)
     const stageCols = [
-      { x: 55, w: 145, title: `Stage 1 (Primary)`, sub: `${res.r} × (${res.n}×${res.k})`, fill: 'var(--surface-tint)', stroke: '#1D4ED8' },
-      { x: 305, w: 150, title: `Stage 2 (Center)`, sub: `${res.k} × (${res.r}×${res.r})`, fill: 'var(--surface-amber)', stroke: '#B45309' },
-      { x: 560, w: 145, title: `Stage 3 (Tertiary)`, sub: `${res.r} × (${res.k}×${res.n})`, fill: 'var(--surface-tint)', stroke: '#0F766E' }
+      { x: 55, w: 145, title: `Stage 1 (Primary)`, sub: `${res.r} × (${res.n}×${res.k})`, fill: 'var(--surface-tint)', stroke: 'var(--accent)' },
+      { x: 305, w: 150, title: `Stage 2 (Center)`, sub: `${res.k} × (${res.r}×${res.r})`, fill: 'var(--surface-amber)', stroke: 'var(--amber)' },
+      { x: 560, w: 145, title: `Stage 3 (Tertiary)`, sub: `${res.r} × (${res.k}×${res.n})`, fill: 'var(--surface-tint)', stroke: 'var(--teal)' }
     ];
     const rowY = [46, 102, 158];
 
@@ -909,8 +909,8 @@ function mountLab3ClosSwitch(container) {
     });
 
     // Highlight 1 active path across center stage
-    svg.appendChild(svgEl('line', { x1: 200, y1: 64, x2: 305, y2: 120, stroke: '#1D4ED8', 'stroke-width': 3 }));
-    svg.appendChild(svgEl('line', { x1: 455, y1: 120, x2: 560, y2: 176, stroke: '#0F766E', 'stroke-width': 3 }));
+    svg.appendChild(svgEl('line', { x1: 200, y1: 64, x2: 305, y2: 120, stroke: 'var(--accent)', 'stroke-width': 3 }));
+    svg.appendChild(svgEl('line', { x1: 455, y1: 120, x2: 560, y2: 176, stroke: 'var(--teal)', 'stroke-width': 3 }));
 
     stageCols.forEach((col, cIdx) => {
       svg.appendChild(svgEl('text', { x: col.x + col.w / 2, y: 38, 'text-anchor': 'middle', fill: 'var(--ink)', 'font-size': 11.5, 'font-weight': 700, text: col.title }));

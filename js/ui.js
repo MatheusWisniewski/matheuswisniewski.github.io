@@ -146,13 +146,15 @@ export function createWorkingPanel(title, steps, callout = '') {
 }
 
 export function createCompareTable(headers, rows) {
-  return el('table', { class: 'compare-table' }, [
-    el('thead', {}, [el('tr', {}, headers.map((h) => el('th', { text: h })))]),
-    el(
-      'tbody',
-      {},
-      rows.map((r) => el('tr', {}, r.map((cell) => el('td', { text: cell }))))
-    )
+  return el('div', { class: 'table-wrap' }, [
+    el('table', { class: 'compare-table' }, [
+      el('thead', {}, [el('tr', {}, headers.map((h) => el('th', { text: h })))]),
+      el(
+        'tbody',
+        {},
+        rows.map((r) => el('tr', {}, r.map((cell) => el('td', { text: cell }))))
+      )
+    ])
   ]);
 }
 

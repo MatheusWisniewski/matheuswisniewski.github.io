@@ -4,6 +4,7 @@ import path from 'node:path';
 const root = path.resolve('.');
 const css = fs.readFileSync(path.join(root, 'styles.css'), 'utf8');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const themeInitJs = fs.readFileSync(path.join(root, 'js/theme-init.js'), 'utf8');
 
 const order = [
   'js/units.js',
@@ -32,6 +33,7 @@ const bundleJs = `(function() {\n'use strict';\n${jsParts.join('\n\n')}\n})();`;
 const standalone = html
   .replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\s*/i, '')
   .replace(/<link rel="manifest"[^>]*>\s*/i, '')
+  .replace(/<script src="\.\/js\/theme-init\.js"><\/script>/i, `<script>\n${themeInitJs}\n</script>`)
   .replace(/<link rel="stylesheet" href="\.\/styles\.css" \/>/i, `<style>\n${css}\n</style>`)
   .replace(/<script type="module" src="\.\/js\/app\.js"><\/script>/i, `<script>\n${bundleJs}\n</script>`);
 

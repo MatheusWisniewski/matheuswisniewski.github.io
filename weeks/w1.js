@@ -224,12 +224,12 @@ function mountLab1IbGoodput(container) {
     const svg = svgEl('svg', { viewBox: '0 0 760 155', role: 'img', 'aria-label': 'InfiniBand packet framing diagram' });
 
     const segments = [
-      { key: 'LRH', bytes: res.lrhBytes, color: '#1D4ED8', note: '8B' },
-      ...(res.crossSubnet ? [{ key: 'GRH', bytes: res.grhBytes, color: '#B45309', note: '40B' }] : []),
-      { key: 'BTH', bytes: res.bthBytes, color: '#0369A1', note: '12B' },
-      { key: 'Payload (MTU)', bytes: res.payloadBytes, color: '#0F766E', note: `${res.payloadBytes}B` },
-      { key: 'ICRC', bytes: res.icrcBytes, color: '#475569', note: '4B' },
-      { key: 'VCRC', bytes: res.vcrcBytes, color: '#64748B', note: '2B' }
+      { key: 'LRH', bytes: res.lrhBytes, color: 'var(--accent)', note: '8B' },
+      ...(res.crossSubnet ? [{ key: 'GRH', bytes: res.grhBytes, color: 'var(--amber)', note: '40B' }] : []),
+      { key: 'BTH', bytes: res.bthBytes, color: 'var(--accent)', note: '12B' },
+      { key: 'Payload (MTU)', bytes: res.payloadBytes, color: 'var(--teal)', note: `${res.payloadBytes}B` },
+      { key: 'ICRC', bytes: res.icrcBytes, color: 'var(--ink-muted)', note: '4B' },
+      { key: 'VCRC', bytes: res.vcrcBytes, color: 'var(--ink-subtle)', note: '2B' }
     ];
 
     // Visual widths: keep headers clearly legible (minimum visual width) while payload scales
@@ -268,7 +268,7 @@ function mountLab1IbGoodput(container) {
         svgEl('text', {
           x: x + (w - 2) / 2,
           y: 63,
-          fill: '#FFFFFF',
+          fill: 'var(--accent-ink)',
           'text-anchor': 'middle',
           'font-size': 12,
           'font-weight': 700,
@@ -279,7 +279,7 @@ function mountLab1IbGoodput(container) {
         svgEl('text', {
           x: x + (w - 2) / 2,
           y: 82,
-          fill: '#F1F5F9',
+          fill: 'var(--accent-ink)',
           'text-anchor': 'middle',
           'font-size': 11,
           'font-family': 'var(--font-mono)',
@@ -293,7 +293,7 @@ function mountLab1IbGoodput(container) {
     const propPayloadW = totalW * res.framingEfficiency;
     svg.appendChild(svgEl('text', { x: 20, y: 120, fill: 'var(--ink-muted)', 'font-size': 11.5, text: 'True Proportional Framing Efficiency (to scale):' }));
     svg.appendChild(svgEl('rect', { x: 20, y: 128, width: totalW, height: 14, rx: 4, fill: 'var(--amber)' }));
-    svg.appendChild(svgEl('rect', { x: 20, y: 128, width: propPayloadW, height: 14, rx: 4, fill: '#0F766E' }));
+    svg.appendChild(svgEl('rect', { x: 20, y: 128, width: propPayloadW, height: 14, rx: 4, fill: 'var(--teal)' }));
     svg.appendChild(
       svgEl('text', {
         x: 20 + totalW,
@@ -529,16 +529,16 @@ function mountLab2LatencyBudget(container) {
 
     if (res.serializationHops === 2) {
       const half = serW / 2;
-      svg.appendChild(svgEl('rect', { x: 20, y: 104, width: half - 1, height: 42, rx: 4, fill: '#1D4ED8' }));
-      svg.appendChild(svgEl('text', { x: 20 + half / 2, y: 129, 'text-anchor': 'middle', fill: '#FFFFFF', 'font-size': 11.5, 'font-weight': 700, text: `Hop 1 Ser: ${fmtDurationSec(res.singleSerializationSec)}` }));
-      svg.appendChild(svgEl('rect', { x: 20 + half + 1, y: 104, width: half - 1, height: 42, rx: 4, fill: '#0F766E' }));
-      svg.appendChild(svgEl('text', { x: 20 + half + half / 2, y: 129, 'text-anchor': 'middle', fill: '#FFFFFF', 'font-size': 11.5, 'font-weight': 700, text: `Hop 2 Ser (ToR→B): ${fmtDurationSec(res.singleSerializationSec)}` }));
+      svg.appendChild(svgEl('rect', { x: 20, y: 104, width: half - 1, height: 42, rx: 4, fill: 'var(--accent)' }));
+      svg.appendChild(svgEl('text', { x: 20 + half / 2, y: 129, 'text-anchor': 'middle', fill: 'var(--accent-ink)', 'font-size': 11.5, 'font-weight': 700, text: `Hop 1 Ser: ${fmtDurationSec(res.singleSerializationSec)}` }));
+      svg.appendChild(svgEl('rect', { x: 20 + half + 1, y: 104, width: half - 1, height: 42, rx: 4, fill: 'var(--teal)' }));
+      svg.appendChild(svgEl('text', { x: 20 + half + half / 2, y: 129, 'text-anchor': 'middle', fill: 'var(--accent-ink)', 'font-size': 11.5, 'font-weight': 700, text: `Hop 2 Ser (ToR→B): ${fmtDurationSec(res.singleSerializationSec)}` }));
     } else {
-      svg.appendChild(svgEl('rect', { x: 20, y: 104, width: serW, height: 42, rx: 4, fill: '#1D4ED8' }));
-      svg.appendChild(svgEl('text', { x: 20 + serW / 2, y: 129, 'text-anchor': 'middle', fill: '#FFFFFF', 'font-size': 12, 'font-weight': 700, text: `Single Serialization: ${fmtDurationSec(res.totalSerializationSec)}` }));
+      svg.appendChild(svgEl('rect', { x: 20, y: 104, width: serW, height: 42, rx: 4, fill: 'var(--accent)' }));
+      svg.appendChild(svgEl('text', { x: 20 + serW / 2, y: 129, 'text-anchor': 'middle', fill: 'var(--accent-ink)', 'font-size': 12, 'font-weight': 700, text: `Single Serialization: ${fmtDurationSec(res.totalSerializationSec)}` }));
     }
 
-    svg.appendChild(svgEl('rect', { x: 20 + serW, y: 104, width: propW, height: 42, rx: 3, fill: '#B45309' }));
+    svg.appendChild(svgEl('rect', { x: 20 + serW, y: 104, width: propW, height: 42, rx: 3, fill: 'var(--amber)' }));
 
     // Bottom callout for propagation sliver
     svg.appendChild(svgEl('rect', { x: 20, y: 162, width: 720, height: 38, rx: 6, fill: 'var(--surface-amber)', stroke: 'var(--amber)' }));
@@ -749,7 +749,7 @@ function mountLab3FatTreeExplorer(container) {
           x: x + w / 2,
           y: y + 20,
           'text-anchor': 'middle',
-          fill: active ? '#FFFFFF' : 'var(--ink)',
+          fill: active ? 'var(--accent-ink)' : 'var(--ink)',
           'font-size': 11.5,
           'font-weight': 700,
           text: label
@@ -758,14 +758,14 @@ function mountLab3FatTreeExplorer(container) {
     };
 
     if (is3Tier) {
-      cores.forEach((c) => drawSwitch(c.x, c.y, 110, c.label, showCorePath && c.id === 'c1', '#B45309'));
+      cores.forEach((c) => drawSwitch(c.x, c.y, 110, c.label, showCorePath && c.id === 'c1', 'var(--amber)'));
     } else {
       svg.appendChild(svgEl('text', { x: 380, y: 40, 'text-anchor': 'middle', fill: 'var(--ink-subtle)', 'font-size': 12, text: '2-Tier Mode: Core layer omitted (smaller DC, lower latency & power)' }));
     }
 
     aggs.forEach((a) => {
       const active = (showInterRack && a.id === 'a1') || (showCorePath && (a.id === 'a1' || a.id === 'a3'));
-      drawSwitch(a.x, a.y, 84, a.label, active, '#1D4ED8');
+      drawSwitch(a.x, a.y, 84, a.label, active, 'var(--accent)');
     });
 
     tors.forEach((t) => {
@@ -773,7 +773,7 @@ function mountLab3FatTreeExplorer(container) {
         (showIntraRack && t.id === 't1') ||
         (showInterRack && (t.id === 't1' || t.id === 't2')) ||
         (showCorePath && (t.id === 't1' || t.id === 't3'));
-      drawSwitch(t.x, t.y, 84, t.label, active, '#0F766E');
+      drawSwitch(t.x, t.y, 84, t.label, active, 'var(--teal)');
 
       // Server blades under each ToR
       const rackActiveA = t.id === 't1';

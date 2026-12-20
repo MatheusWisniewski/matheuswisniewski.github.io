@@ -38,7 +38,7 @@ export function isCardDue(record, now = new Date()) {
 export function createEmptyState() {
   return {
     schemaVersion: SCHEMA_VERSION,
-    theme: 'light',
+    theme: 'system',
     lastBackupUtc: null,
     bannerDismissed: false,
     cards: {}
@@ -54,9 +54,10 @@ export function loadState(storage = globalThis.localStorage) {
     if (!parsed || typeof parsed !== 'object' || parsed.schemaVersion !== SCHEMA_VERSION) {
       return createEmptyState();
     }
+    const theme = ['light', 'dark', 'system'].includes(parsed.theme) ? parsed.theme : 'system';
     return {
       schemaVersion: SCHEMA_VERSION,
-      theme: parsed.theme === 'dark' ? 'dark' : 'light',
+      theme,
       lastBackupUtc: typeof parsed.lastBackupUtc === 'string' ? parsed.lastBackupUtc : null,
       bannerDismissed: Boolean(parsed.bannerDismissed),
       cards: parsed.cards && typeof parsed.cards === 'object' ? parsed.cards : {}
