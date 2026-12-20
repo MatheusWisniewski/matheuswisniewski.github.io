@@ -1,0 +1,11 @@
+{
+  "name": "ELEC0137 — Cloud, Data Centres & Edge Computing",
+  "short_name": "ELEC0137 Study",
+  "description": "Interactive visual study labs and offline spaced-repetition deck for UCL ELEC0137.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FAF8F5",
+  "theme_color": "#FAF8F5",
+  "icons": []
+}
