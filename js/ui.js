@@ -68,27 +68,61 @@ export function createSegmentedControl({ label, options, value, onChange }) {
   const labelRow = el('div', { class: 'control-label' }, [el('span', { text: label })]);
   const btnRow = el('div', { class: 'segmented', role: 'group', 'aria-label': label });
 
-  const buttons = options.map((opt) => {
+  const syncButtons = (activeVal) => {
+    buttons.forEach((b, i) => {
+      const isSelected = options[i].value === activeVal;
+      b.setAttribute('aria-pressed', String(isSelected));
+      b.setAttribute('tabindex', isSelected ? '0' : '-1');
+    });
+  };
+
+  const buttons = options.map((opt, idx) => {
+    const isSelected = opt.value === value;
     const btn = el('button', {
       type: 'button',
       class: 'seg-btn',
-      'aria-pressed': String(opt.value === value),
+      'aria-pressed': String(isSelected),
+      tabindex: isSelected ? '0' : '-1',
       text: opt.label,
       onClick: () => {
-        buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(options[i].value === opt.value)));
+        syncButtons(opt.value);
         onChange(opt.value);
+      },
+      onKeydown: (e) => {
+        let nextIdx = null;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+          nextIdx = (idx + 1) % options.length;
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+          nextIdx = (idx - 1 + options.length) % options.length;
+        } else if (e.key === 'Home') {
+          nextIdx = 0;
+        } else if (e.key === 'End') {
+          nextIdx = options.length - 1;
+        }
+        if (nextIdx !== null) {
+          e.preventDefault();
+          const nextOpt = options[nextIdx];
+          syncButtons(nextOpt.value);
+          buttons[nextIdx].focus();
+          onChange(nextOpt.value);
+        }
       }
     });
     btnRow.appendChild(btn);
     return btn;
   });
 
+  // Guarantee at least one tab stop even if initial value isn't in options
+  if (buttons.length > 0 && !options.some((o) => o.value === value)) {
+    buttons[0].setAttribute('tabindex', '0');
+  }
+
   group.appendChild(labelRow);
   group.appendChild(btnRow);
   return {
     element: group,
     setValue(nextVal) {
-      buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(options[i].value === nextVal)));
+      syncButtons(nextVal);
     }
   };
 }
@@ -133,9 +167,9 @@ export function createMetricBox(label, value, sub = '', variant = '') {
   ]);
 }
 
-export function createWorkingPanel(title, steps, callout = '') {
+export function createWorkingPanel(title, steps, callout = '', headingTag = 'h4') {
   return el('div', { class: 'working-panel' }, [
-    el('h4', { class: 'working-title', text: title }),
+    el(headingTag, { class: 'working-title', text: title }),
     el(
       'ol',
       { class: 'working-steps' },
@@ -161,7 +195,7 @@ export function createCompareTable(headers, rows) {
 export function createTutorialRevealCard(tut) {
   let open = false;
   const body = el('div', { class: 'reveal-block', hidden: true }, [
-    createWorkingPanel('Step-by-Step Exam Working', tut.steps, tut.trapWarning)
+    createWorkingPanel('Step-by-Step Exam Working', tut.steps, tut.trapWarning, 'h4')
   ]);
 
   const toggleBtn = el('button', {
@@ -190,12 +224,54 @@ export function createTutorialRevealCard(tut) {
   ]);
 }
 
-export function showToast(message) {
+export function showToast(message, options = {}) {
   const region = document.getElementById('toast-region');
-  if (!region) return;
-  const toast = el('div', { class: 'toast-msg', text: message });
-  region.appendChild(toast);
-  setTimeout(() => {
+  if (!region) return null;
+
+  const {
+    actionLabel = null,
+    onAction = null,
+    persist = false,
+    durationMs = Math.max(3200, Math.min(8000, String(message).length * 55))
+  } = options;
+
+  let timer = null;
+  const dismiss = () => {
+    if (timer) clearTimeout(timer);
     toast.remove();
-  }, 3200);
+  };
+
+  const toast = el('div', { class: 'toast-msg' }, [
+    el('span', { class: 'toast-text', text: message }),
+    actionLabel && typeof onAction === 'function'
+      ? el('button', {
+          type: 'button',
+          class: 'toast-action',
+          text: actionLabel,
+          onClick: () => {
+            onAction();
+            dismiss();
+          }
+        })
+      : null,
+    persist
+      ? el('button', {
+          type: 'button',
+          class: 'toast-action',
+          text: 'Dismiss',
+          onClick: dismiss
+        })
+      : null
+  ]);
+
+  // Keep toast stack clean (max 2 visible)
+  while (region.children.length >= 2) {
+    region.firstChild.remove();
+  }
+  region.appendChild(toast);
+
+  if (!persist) {
+    timer = setTimeout(dismiss, durationMs);
+  }
+  return dismiss;
 }

@@ -1,10 +1,15 @@
-const CACHE_VERSION = 'elec0137-v5';
+const CACHE_VERSION = 'elec0137-v6';
+const NAV_TIMEOUT_MS = 2500;
 
 const PRECACHE_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './manifest.webmanifest',
+  './icons/apple-touch-icon-180.png',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-512-maskable.png',
   './js/theme-init.js',
   './js/app.js',
   './js/storage.js',
@@ -22,10 +27,7 @@ const PRECACHE_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE_VERSION)
-      .then((cache) => cache.addAll(PRECACHE_ASSETS))
-      .then(() => self.skipWaiting())
+    caches.open(CACHE_VERSION).then((cache) => cache.addAll(PRECACHE_ASSETS))
   );
 });
 
@@ -44,26 +46,96 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+function fetchWithTimeout(request, ms) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), ms);
+    fetch(request).then(
+      (res) => {
+        clearTimeout(timer);
+        resolve(res);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
+  // Navigation requests: network-first with 2.5s lie-fi timeout, fallback to cached index.html
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetchWithTimeout(event.request, NAV_TIMEOUT_MS)
+        .then((response) => {
+          if (response && response.status === 200 && response.type === 'basic') {
+            const clone = response.clone();
+            event.waitUntil(
+              caches.open(CACHE_VERSION).then((cache) => cache.put('./index.html', clone))
+            );
+          }
+          return response;
+        })
+        .catch(() =>
+          caches
+            .match('./index.html', { ignoreSearch: true })
+            .then((cached) => cached || caches.match('./', { ignoreSearch: true }))
+        )
+    );
+    return;
+  }
+
+  // Static app-shell assets: cache-first / stale-while-revalidate for instant offline & lie-fi loads
   event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        if (response && response.status === 200 && response.type === 'basic') {
-          const clone = response.clone();
-          caches.open(CACHE_VERSION).then((cache) => cache.put(event.request, clone));
-        }
-        return response;
-      })
-      .catch(() => caches.match(event.request))
+    caches.match(event.request, { ignoreSearch: true }).then((cached) => {
+      const networkFetch = fetch(event.request)
+        .then((response) => {
+          if (response && response.status === 200 && response.type === 'basic') {
+            const clone = response.clone();
+            event.waitUntil(
+              caches.open(CACHE_VERSION).then((cache) => cache.put(event.request, clone))
+            );
+          }
+          return response;
+        })
+        .catch(() => cached);
+
+      if (cached) {
+        event.waitUntil(networkFetch);
+        return cached;
+      }
+      return networkFetch;
+    })
   );
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'GET_VERSION') {
-    event.ports[0]?.postMessage({ version: CACHE_VERSION });
+  if (!event.data) return;
+  if (event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+    return;
+  }
+  if (event.data.type === 'GET_VERSION') {
+    caches
+      .open(CACHE_VERSION)
+      .then((cache) => cache.keys())
+      .then((keys) => {
+        event.ports[0]?.postMessage({
+          version: CACHE_VERSION,
+          cachedCount: keys.length,
+          expectedCount: PRECACHE_ASSETS.length
+        });
+      })
+      .catch(() => {
+        event.ports[0]?.postMessage({
+          version: CACHE_VERSION,
+          cachedCount: 0,
+          expectedCount: PRECACHE_ASSETS.length
+        });
+      });
   }
 });

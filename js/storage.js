@@ -1,10 +1,12 @@
 /**
  * Safe localStorage persistence, 3-box Leitner scheduler (UTC-safe local-day),
- * schema-validated JSON Export/Import (merge-by-ID), and Maldives backup helpers.
+ * schema-validated JSON Export/Import (merge-by-ID), and session queue helpers.
  */
 
 export const STORAGE_KEY = 'elec0137.study.v1';
 export const SCHEMA_VERSION = 1;
+const MAX_DUE_AHEAD_DAYS = 30;
+const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 export const LEITNER_INTERVAL_DAYS = Object.freeze({
   1: 0, // Box 1 (Again): due today
@@ -25,6 +27,35 @@ export function addDaysToLocalDayKey(dayKey, days) {
   return getLocalDayKey(dt);
 }
 
+export function isValidCalendarDay(dayKey) {
+  if (typeof dayKey !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) return false;
+  const [y, m, d] = dayKey.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
+
+export function sanitizeCardRecord(rec, now = new Date()) {
+  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return null;
+  const box = Number(rec.box);
+  const reviews = Number(rec.reviews ?? 0);
+  if (![1, 2, 3].includes(box) || !Number.isInteger(reviews) || reviews < 0 || reviews > 10000) {
+    return null;
+  }
+  if (!isValidCalendarDay(rec.dueDay)) return null;
+  const maxDueDay = addDaysToLocalDayKey(getLocalDayKey(now), MAX_DUE_AHEAD_DAYS);
+  if (rec.dueDay > maxDueDay) return null;
+
+  let lastReviewedUtc = null;
+  if (rec.lastReviewedUtc !== null && rec.lastReviewedUtc !== undefined) {
+    if (typeof rec.lastReviewedUtc !== 'string') return null;
+    const parsedMs = Date.parse(rec.lastReviewedUtc);
+    if (Number.isNaN(parsedMs) || parsedMs > now.getTime() + MAX_CLOCK_SKEW_MS) return null;
+    lastReviewedUtc = rec.lastReviewedUtc;
+  }
+
+  return { box, dueDay: rec.dueDay, lastReviewedUtc, reviews };
+}
+
 /**
  * Compute due-ness from UTC timestamp using the user's CURRENT local calendar day
  * so UK (UTC+0) -> Maldives (UTC+5) timezone changes never drift due dates.
@@ -33,6 +64,20 @@ export function isCardDue(record, now = new Date()) {
   if (!record || !record.dueDay) return true;
   const todayKey = getLocalDayKey(now);
   return record.dueDay <= todayKey;
+}
+
+/**
+ * Advance a review session queue after grading:
+ * - 'good' / 'easy': remove card from the current session queue so the next card appears.
+ * - 'again': rotate card to the back of the session queue so it returns later in the session
+ *   instead of trapping the user on queue[0].
+ */
+export function advanceReviewSessionQueue(queueIds, cardId, grade) {
+  const remaining = queueIds.filter((id) => id !== cardId);
+  if (grade === 'again') {
+    remaining.push(cardId);
+  }
+  return remaining;
 }
 
 export function createEmptyState() {
@@ -45,7 +90,7 @@ export function createEmptyState() {
   };
 }
 
-export function loadState(storage = globalThis.localStorage) {
+export function loadState(storage = globalThis.localStorage, now = new Date()) {
   try {
     if (!storage) return createEmptyState();
     const raw = storage.getItem(STORAGE_KEY);
@@ -55,12 +100,19 @@ export function loadState(storage = globalThis.localStorage) {
       return createEmptyState();
     }
     const theme = ['light', 'dark', 'system'].includes(parsed.theme) ? parsed.theme : 'system';
+    const cleanCards = {};
+    if (parsed.cards && typeof parsed.cards === 'object' && !Array.isArray(parsed.cards)) {
+      for (const [id, rec] of Object.entries(parsed.cards)) {
+        const clean = sanitizeCardRecord(rec, now);
+        if (clean) cleanCards[id] = clean;
+      }
+    }
     return {
       schemaVersion: SCHEMA_VERSION,
       theme,
       lastBackupUtc: typeof parsed.lastBackupUtc === 'string' ? parsed.lastBackupUtc : null,
       bannerDismissed: Boolean(parsed.bannerDismissed),
-      cards: parsed.cards && typeof parsed.cards === 'object' ? parsed.cards : {}
+      cards: cleanCards
     };
   } catch {
     return createEmptyState();
@@ -107,9 +159,9 @@ export function gradeCard(state, cardId, grade, now = new Date()) {
 
 /**
  * Strict schema validation + merge-by-ID for JSON backup imports.
- * Rejects unknown card IDs, malformed types, or oversized payloads.
+ * Rejects unknown card IDs, malformed types, impossible future dates, or oversized payloads.
  */
-export function validateAndMergeImport(currentState, rawText, knownCardIds) {
+export function validateAndMergeImport(currentState, rawText, knownCardIds, now = new Date()) {
   if (typeof rawText !== 'string' || rawText.length > 200_000) {
     return { ok: false, error: 'Backup file is empty or exceeds 200 KB limit.' };
   }
@@ -136,28 +188,19 @@ export function validateAndMergeImport(currentState, rawText, knownCardIds) {
       skippedCount += 1;
       continue;
     }
-    if (!rec || typeof rec !== 'object') {
-      skippedCount += 1;
-      continue;
-    }
-    const box = Number(rec.box);
-    const reviews = Number(rec.reviews ?? 0);
-    const dueDay = typeof rec.dueDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rec.dueDay) ? rec.dueDay : null;
-    const lastReviewedUtc =
-      typeof rec.lastReviewedUtc === 'string' && !Number.isNaN(Date.parse(rec.lastReviewedUtc))
-        ? rec.lastReviewedUtc
-        : null;
-
-    if (![1, 2, 3].includes(box) || !dueDay || !Number.isInteger(reviews) || reviews < 0 || reviews > 10000) {
+    const clean = sanitizeCardRecord(rec, now);
+    if (!clean) {
       skippedCount += 1;
       continue;
     }
 
     const existing = mergedCards[id];
     // Keep whichever review record is more recent
-    if (!existing || !existing.lastReviewedUtc || (lastReviewedUtc && lastReviewedUtc > existing.lastReviewedUtc)) {
-      mergedCards[id] = { box, dueDay, lastReviewedUtc, reviews };
+    if (!existing || !existing.lastReviewedUtc || (clean.lastReviewedUtc && clean.lastReviewedUtc > existing.lastReviewedUtc)) {
+      mergedCards[id] = clean;
       importedCount += 1;
+    } else {
+      skippedCount += 1;
     }
   }
 

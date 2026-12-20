@@ -524,6 +524,31 @@ function mountLab1TopologyPlayground(container) {
 
       // Invisible 52px-diameter touch target for iPad ergonomics
       gNode.appendChild(svgEl('circle', { cx: n.x, cy: n.y, r: 26, fill: 'transparent' }));
+      if (state.showBisection && n.half === 1) {
+        gNode.appendChild(
+          svgEl('circle', {
+            cx: n.x,
+            cy: n.y,
+            r: radius + 4,
+            fill: 'none',
+            stroke: 'var(--teal)',
+            'stroke-width': 1.5,
+            'stroke-dasharray': '3 2'
+          })
+        );
+      } else if (isSrc || isDst) {
+        gNode.appendChild(
+          svgEl('circle', {
+            cx: n.x,
+            cy: n.y,
+            r: radius + 4,
+            fill: 'none',
+            stroke,
+            'stroke-width': 1.75,
+            'stroke-dasharray': isDst ? '4 2' : null
+          })
+        );
+      }
       gNode.appendChild(
         svgEl('circle', {
           cx: n.x,
@@ -531,7 +556,7 @@ function mountLab1TopologyPlayground(container) {
           r: radius,
           fill,
           stroke,
-          'stroke-width': isSrc || isDst ? 3 : 1.75
+          'stroke-width': isSrc || isDst ? 2.5 : 1.75
         })
       );
       gNode.appendChild(
@@ -546,6 +571,32 @@ function mountLab1TopologyPlayground(container) {
           text: n.label
         })
       );
+      if (isSrc || isDst) {
+        const bx = n.x + radius - 1;
+        const by = n.y - radius + 1;
+        gNode.appendChild(
+          svgEl('circle', {
+            cx: bx,
+            cy: by,
+            r: 7,
+            fill: 'var(--surface)',
+            stroke,
+            'stroke-width': 1.5
+          })
+        );
+        gNode.appendChild(
+          svgEl('text', {
+            x: bx,
+            y: by + 3.2,
+            'text-anchor': 'middle',
+            fill: stroke,
+            'font-size': 9,
+            'font-weight': 700,
+            'font-family': 'var(--font-mono)',
+            text: isSrc ? 'S' : 'D'
+          })
+        );
+      }
       svg.appendChild(gNode);
     });
 

@@ -10,6 +10,7 @@ import {
   createEmptyState,
   gradeCard,
   isCardDue,
+  advanceReviewSessionQueue,
   validateAndMergeImport
 } from '../js/storage.js';
 
@@ -95,24 +96,39 @@ test('3-box Leitner grading & UTC-safe local-day due calculation', () => {
   assert.equal(isCardDue(afterGood.cards['w1.fact.vls.01'], new Date(2026, 11, 22, 8, 0, 0)), true);
 });
 
-test('JSON backup import rejects unknown IDs & malformed payloads and merges safely', () => {
+test('JSON backup import rejects unknown IDs, future dates & malformed payloads and merges safely', () => {
   const base = createEmptyState();
-  const known = new Set(['w1.fact.vls.01']);
+  const known = new Set(['w1.fact.vls.01', 'w1.fact.vls.02']);
+  const now = new Date('2026-12-24T00:00:00.000Z');
 
-  const badJson = validateAndMergeImport(base, '{not json', known);
+  const badJson = validateAndMergeImport(base, '{not json', known, now);
   assert.equal(badJson.ok, false);
 
   const payload = JSON.stringify({
     schemaVersion: 1,
     cards: {
       'w1.fact.vls.01': { box: 3, dueDay: '2026-12-28', lastReviewedUtc: '2026-12-23T10:00:00.000Z', reviews: 2 },
+      'w1.fact.vls.02': { box: 2, dueDay: '9999-12-31', lastReviewedUtc: '2026-12-23T10:00:00.000Z', reviews: 1 },
       '<img src=x onerror=alert(1)>': { box: 2, dueDay: '2026-12-25', lastReviewedUtc: '2026-12-23T10:00:00.000Z', reviews: 1 }
     }
   });
-  const res = validateAndMergeImport(base, payload, known);
+  const res = validateAndMergeImport(base, payload, known, now);
   assert.equal(res.ok, true);
   assert.equal(res.importedCount, 1);
-  assert.equal(res.skippedCount, 1);
+  assert.equal(res.skippedCount, 2);
   assert.equal(res.state.cards['w1.fact.vls.01'].box, 3);
+  assert.equal(res.state.cards['w1.fact.vls.02'], undefined);
   assert.equal(res.state.cards['<img src=x onerror=alert(1)>'], undefined);
+});
+
+test('Review session queue advances on Good/Easy and rotates Again to back', () => {
+  const q0 = ['c1', 'c2', 'c3'];
+  const afterAgain = advanceReviewSessionQueue(q0, 'c1', 'again');
+  assert.deepEqual(afterAgain, ['c2', 'c3', 'c1']);
+
+  const afterGood = advanceReviewSessionQueue(afterAgain, 'c2', 'good');
+  assert.deepEqual(afterGood, ['c3', 'c1']);
+
+  const afterEasy = advanceReviewSessionQueue(afterGood, 'c3', 'easy');
+  assert.deepEqual(afterEasy, ['c1']);
 });

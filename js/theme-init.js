@@ -14,6 +14,8 @@
       : pref;
     document.documentElement.setAttribute('data-theme', resolved);
     document.documentElement.setAttribute('data-theme-pref', pref);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', resolved === 'dark' ? '#121110' : '#FAF8F4');
   } catch (_) {
     document.documentElement.setAttribute('data-theme', 'light');
   }

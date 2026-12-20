@@ -5,6 +5,7 @@ import {
   saveState,
   gradeCard,
   isCardDue,
+  advanceReviewSessionQueue,
   validateAndMergeImport,
   requestPersistentStorage,
   daysUntilExam
@@ -25,11 +26,17 @@ let reviewReveal = false;
 let reviewVariantSeed = 4201;
 let currentReviewCardId = null;
 
+// Session queue state so Good/Easy advance and Again rotates to back of session queue ([S1])
+let reviewSessionFilter = null;
+let reviewSessionQueue = [];
+let lastBannerRenderKey = null;
+let isInitialBootRoute = true;
+
 function persist(nextState) {
   appState = nextState;
   const res = saveState(appState);
   if (!res.ok) {
-    showToast(`Could not save locally (${res.error}). Export a JSON backup to keep progress.`);
+    showToast(`Could not save locally (${res.error}). Export a JSON backup to keep progress.`, { persist: true });
   }
   updateGlobalChrome();
 }
@@ -46,7 +53,11 @@ function applyTheme(pref) {
 
   const btn = document.getElementById('theme-toggle');
   if (btn) {
-    const labelMap = { system: 'Theme: System (click for Light)', light: 'Theme: Light (click for Dark)', dark: 'Theme: Dark (click for System)' };
+    const labelMap = {
+      system: 'Theme: System (click for Light)',
+      light: 'Theme: Light (click for Dark)',
+      dark: 'Theme: Dark (click for System)'
+    };
     btn.title = labelMap[pref] || labelMap.system;
     btn.setAttribute('aria-label', btn.title);
     clearNode(btn);
@@ -67,7 +78,6 @@ function applyTheme(pref) {
     } else if (pref === 'dark') {
       svg.appendChild(svgEl('path', { d: 'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z' }));
     } else {
-      // System auto icon (half-filled circle)
       svg.appendChild(svgEl('circle', { cx: 12, cy: 12, r: 9 }));
       svg.appendChild(svgEl('path', { d: 'M12 3a9 9 0 0 1 0 18z', fill: 'currentColor' }));
     }
@@ -75,14 +85,36 @@ function applyTheme(pref) {
   }
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.setAttribute('content', resolved === 'dark' ? '#111110' : '#FAF8F4');
+  if (metaTheme) metaTheme.setAttribute('content', resolved === 'dark' ? '#121110' : '#FAF8F4');
 }
 
-function getDueCards(filter = 'due') {
+function getFilteredCards(filter = 'due') {
   const all = getAllCards();
   if (filter === 'all') return all;
   if (filter === 'due') return all.filter((c) => isCardDue(appState.cards[c.id]));
   return all.filter((c) => c.weekId === filter);
+}
+
+function buildSessionQueue(filter) {
+  const cards = getFilteredCards(filter);
+  // Order due cards first, then lowest Leitner box so weakest concepts appear first
+  return [...cards]
+    .sort((a, b) => {
+      const ra = appState.cards[a.id];
+      const rb = appState.cards[b.id];
+      const dueA = isCardDue(ra) ? 0 : 1;
+      const dueB = isCardDue(rb) ? 0 : 1;
+      if (dueA !== dueB) return dueA - dueB;
+      return (ra?.box || 1) - (rb?.box || 1);
+    })
+    .map((c) => c.id);
+}
+
+function ensureSessionQueue(filter, forceReset = false) {
+  if (forceReset || reviewSessionFilter !== filter) {
+    reviewSessionFilter = filter;
+    reviewSessionQueue = buildSessionQueue(filter);
+  }
 }
 
 function renderTopNav(activeRoute) {
@@ -93,9 +125,9 @@ function renderTopNav(activeRoute) {
   WEEKS.forEach((w) => {
     const a = el('a', {
       href: `#${w.id}`,
-      class: `nav-pill ${w.ready ? '' : 'nav-pill-stub'}`.trim(),
+      class: 'nav-pill',
       'aria-current': activeRoute === w.id ? 'page' : null,
-      title: w.title,
+      title: `${w.title} (use [ and ] to switch weeks)`,
       text: w.shortLabel
     });
     host.appendChild(a);
@@ -114,6 +146,13 @@ function renderTopNav(activeRoute) {
   }
 }
 
+function getBackupDaysAgo() {
+  if (!appState.lastBackupUtc) return null;
+  const ms = Date.now() - Date.parse(appState.lastBackupUtc);
+  if (Number.isNaN(ms) || ms < 0) return 0;
+  return Math.floor(ms / 86_400_000);
+}
+
 function updateGlobalChrome() {
   const countdown = document.getElementById('exam-countdown');
   if (countdown) {
@@ -121,7 +160,7 @@ function updateGlobalChrome() {
     countdown.textContent = days === 0 ? 'Exam today' : `${days}d to exam`;
   }
 
-  const dueCount = getDueCards('due').length;
+  const dueCount = getFilteredCards('due').length;
   const badge = document.getElementById('due-badge');
   if (badge) {
     badge.textContent = String(dueCount);
@@ -134,7 +173,10 @@ function updateGlobalChrome() {
     const backupText = appState.lastBackupUtc
       ? `Backed up ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(appState.lastBackupUtc))}`
       : 'Not backed up yet';
-    footerMeta.textContent = `${dueCount} due · ${reviewed} graded · ${backupText}`;
+    clearNode(footerMeta);
+    footerMeta.appendChild(el('span', { text: `${dueCount} due` }));
+    footerMeta.appendChild(el('span', { text: `${reviewed} graded` }));
+    footerMeta.appendChild(el('span', { text: backupText }));
   }
 
   renderMaldivesBanner();
@@ -143,18 +185,35 @@ function updateGlobalChrome() {
 function renderMaldivesBanner() {
   const banner = document.getElementById('maldives-banner');
   if (!banner) return;
-  const isStandalone = window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator?.standalone;
-  if (appState.bannerDismissed || (isStandalone && appState.lastBackupUtc)) {
+  const isStandalone = Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator?.standalone);
+  const backupAgeDays = getBackupDaysAgo();
+  const reviewedCount = Object.keys(appState.cards).length;
+  const staleBackup = reviewedCount > 0 && (backupAgeDays === null || backupAgeDays >= 3);
+
+  const shouldHide = appState.bannerDismissed || (isStandalone && !staleBackup && Boolean(appState.lastBackupUtc));
+  const nextKey = shouldHide
+    ? 'hidden'
+    : `visible:${isStandalone}:${backupAgeDays}:${reviewedCount > 0}`;
+
+  // Memoize banner DOM so grading/reveal doesn't destroy focus inside the banner ([S6])
+  if (nextKey === lastBannerRenderKey) return;
+  lastBannerRenderKey = nextKey;
+
+  if (shouldHide) {
     banner.hidden = true;
     return;
   }
+
+  let msg = 'iPad offline tip: Add this page to your Home Screen in Safari so iOS keeps your review history past 7 days, and export a backup before traveling.';
+  if (isStandalone && staleBackup) {
+    msg = backupAgeDays === null
+      ? `Backup reminder: You have ${reviewedCount} graded cards with no JSON backup yet.`
+      : `Backup reminder: Last backup was ${backupAgeDays} days ago. Export a fresh JSON backup before traveling.`;
+  }
+
   clearNode(banner);
   banner.hidden = false;
-  banner.appendChild(
-    el('span', {
-      text: 'iPad offline tip: Add this page to your Home Screen in Safari so iOS keeps your review history past 7 days, and export a backup before traveling.'
-    })
-  );
+  banner.appendChild(el('span', { class: 'notice-copy', text: msg }));
   banner.appendChild(
     el('div', { class: 'notice-actions' }, [
       el('button', {
@@ -177,38 +236,33 @@ function renderMaldivesBanner() {
    View 1 — Week Sheet (#w1..#w7)
    ========================================================================== */
 
+function scrollToSection(sectionId) {
+  const sec = document.getElementById(sectionId);
+  if (!sec) return;
+  sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const heading = sec.querySelector('h2') || sec;
+  if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+  heading.focus({ preventScroll: true });
+}
+
 function renderWeekSheet(weekId) {
   const main = document.getElementById('main-content');
   clearNode(main);
   const week = getWeekById(weekId);
+  document.title = `Week ${week.number}: ${week.title} — ELEC0137`;
 
   const header = el('header', { class: 'week-header' }, [
     el('p', { class: 'week-kicker', text: `Week ${week.number} of ${WEEKS.length}` }),
     el('h1', { class: 'week-title', text: week.title }),
-    el('p', { class: 'week-subtitle', text: week.subtitle })
+    el('p', { class: 'week-subtitle', text: week.subtitle }),
+    el('div', { class: 'section-jump', role: 'navigation', 'aria-label': 'Jump to section' }, [
+      el('button', { type: 'button', class: 'jump-link', text: 'Summary', onClick: () => scrollToSection('sec-summary') }),
+      el('button', { type: 'button', class: 'jump-link', text: `Interactive Labs (${week.labs.length})`, onClick: () => scrollToSection('sec-labs') }),
+      el('button', { type: 'button', class: 'jump-link', text: `Worked Tutorials (${week.tutorials.length})`, onClick: () => scrollToSection('sec-tutorials') }),
+      el('a', { class: 'jump-link', href: `#review?filter=${week.id}`, text: `Review ${week.shortLabel} (${week.cards.length})` })
+    ])
   ]);
-
-  if (week.ready) {
-    header.appendChild(
-      el('div', { class: 'section-jump' }, [
-        el('a', { class: 'jump-link', href: '#sec-summary', text: 'Summary' }),
-        el('a', { class: 'jump-link', href: '#sec-labs', text: `Interactive Labs (${week.labs.length})` }),
-        el('a', { class: 'jump-link', href: '#sec-tutorials', text: `Worked Tutorials (${week.tutorials.length})` }),
-        el('a', { class: 'jump-link', href: `#review?filter=${week.id}`, text: `Review ${week.shortLabel} (${week.cards.length})` })
-      ])
-    );
-  }
   main.appendChild(header);
-
-  if (!week.ready) {
-    const stubCard = el('section', { class: 'surface-card' }, [
-      el('h2', { class: 'section-heading', text: `Week ${week.number} coming soon` }),
-      el('p', { class: 'section-lead', text: 'This module is scaffolded and ready for labs and review cards.' }),
-      el('a', { href: '#w1', class: 'btn btn-primary', text: 'Back to Week 1' })
-    ]);
-    main.appendChild(stubCard);
-    return;
-  }
 
   // Section 1: Flattened editorial summary (eliminates stacked card-itis)
   const summarySec = el('section', { class: 'content-section', id: 'sec-summary' }, [
@@ -272,12 +326,13 @@ function renderWeekSheet(weekId) {
 }
 
 /* ==========================================================================
-   View 2 — Review Deck (#review · 3-Box Leitner · URL-Synced Filter)
+   View 2 — Review Deck (#review · 3-Box Leitner · Session Queue + Undo)
    ========================================================================== */
 
 function setReviewFilter(nextFilter) {
   reviewFilter = nextFilter;
   reviewReveal = false;
+  ensureSessionQueue(nextFilter, true);
   const targetHash = nextFilter === 'due' ? '#review' : `#review?filter=${encodeURIComponent(nextFilter)}`;
   if (window.location.hash !== targetHash) {
     window.location.hash = targetHash;
@@ -286,21 +341,24 @@ function setReviewFilter(nextFilter) {
   }
 }
 
-function renderReviewDeck() {
+function renderReviewDeck(focusTarget = null) {
   const main = document.getElementById('main-content');
   clearNode(main);
+  document.title = 'Review Deck — ELEC0137';
+
+  ensureSessionQueue(reviewFilter, false);
 
   const header = el('header', { class: 'week-header' }, [
     el('p', { class: 'week-kicker', text: '3-Box Leitner Spaced Repetition' }),
     el('h1', { class: 'week-title', text: 'Active Recall & Blank-Page Drills' }),
-    el('p', { class: 'week-subtitle', text: 'Again schedules today, Good schedules in +2 days, Easy in +5 days. Sketch diagrams on paper before tapping Reveal.' })
+    el('p', { class: 'week-subtitle', text: 'Again rotates to the back of this session, Good schedules +2 days, Easy schedules +5 days.' })
   ]);
   main.appendChild(header);
 
   const filterOptions = [
-    { id: 'due', label: `Due (${getDueCards('due').length})` },
+    { id: 'due', label: `Due (${getFilteredCards('due').length})` },
     { id: 'all', label: `All (${getAllCards().length})` },
-    ...WEEKS.filter((w) => w.ready).map((w) => ({ id: w.id, label: `${w.shortLabel} (${w.cards.length})` }))
+    ...WEEKS.map((w) => ({ id: w.id, label: `${w.shortLabel} (${w.cards.length})` }))
   ];
 
   const toolbar = el('div', { class: 'review-toolbar' }, [
@@ -320,20 +378,36 @@ function renderReviewDeck() {
   ]);
   main.appendChild(toolbar);
 
-  const queue = getDueCards(reviewFilter);
-  if (queue.length === 0) {
+  const allById = new Map(getAllCards().map((c) => [c.id, c]));
+  reviewSessionQueue = reviewSessionQueue.filter((id) => allById.has(id));
+
+  if (reviewSessionQueue.length === 0) {
     currentReviewCardId = null;
+    const isDueFilter = reviewFilter === 'due';
     main.appendChild(
-      el('section', { class: 'review-card' }, [
-        el('h2', { class: 'section-heading', text: 'All caught up in this queue' }),
+      el('section', { class: 'review-card', id: 'active-review-card' }, [
+        el('h2', { class: 'section-heading', text: isDueFilter ? 'All due cards finished' : 'Session complete' }),
         el('p', {
           class: 'prose-block',
-          text: 'Every card matching this filter is scheduled for a later day. Clear the filter to practice all cards or jump back to a Week Sheet.'
+          text: isDueFilter
+            ? 'Every due card is scheduled for a later day. Practice all cards or jump back to a Week Sheet.'
+            : 'You finished every card in this filter. Restart this queue or switch to another week.'
         }),
         el('div', { class: 'lab-actions' }, [
+          !isDueFilter
+            ? el('button', {
+                type: 'button',
+                class: 'btn btn-primary',
+                text: 'Restart this filter',
+                onClick: () => {
+                  ensureSessionQueue(reviewFilter, true);
+                  renderReviewDeck('next');
+                }
+              })
+            : null,
           el('button', {
             type: 'button',
-            class: 'btn btn-primary',
+            class: isDueFilter ? 'btn btn-primary' : 'btn',
             text: 'Practice all cards',
             onClick: () => setReviewFilter('all')
           }),
@@ -344,16 +418,19 @@ function renderReviewDeck() {
     return;
   }
 
-  const card = queue[0];
+  const card = allById.get(reviewSessionQueue[0]);
   currentReviewCardId = card.id;
   const rec = appState.cards[card.id];
-  const boxLabel = rec ? `Box ${rec.box} · Reviewed ${rec.reviews}×` : 'New card · Box 1';
 
   const cardEl = el('section', { class: 'review-card', id: 'active-review-card' });
   cardEl.appendChild(
     el('div', { class: 'card-meta-row' }, [
       el('span', { class: 'card-type-pill', text: card.tag }),
-      el('span', { text: `${boxLabel} · ${queue.length} left` })
+      el('div', { class: 'card-meta-stats' }, [
+        el('span', { text: rec ? `Box ${rec.box}` : 'New card' }),
+        rec ? el('span', { text: `Reviewed ${rec.reviews}×` }) : el('span', { text: 'Box 1' }),
+        el('span', { text: `${reviewSessionQueue.length} left` })
+      ])
     ])
   );
 
@@ -370,7 +447,7 @@ function renderReviewDeck() {
           onClick: () => {
             reviewVariantSeed = Math.floor(Math.random() * 9000) + 1000;
             reviewReveal = false;
-            renderReviewDeck();
+            renderReviewDeck('next');
           }
         })
       ])
@@ -379,22 +456,24 @@ function renderReviewDeck() {
     cardEl.appendChild(el('div', { class: 'card-prompt', text: card.prompt }));
   }
 
+  const liveStatus = el('div', { class: 'sr-only', 'aria-live': 'polite' });
   if (reviewReveal) {
-    const answerArea = el('div', { class: 'reveal-block' });
+    liveStatus.textContent = 'Answer and marking rubric revealed.';
+    const answerArea = el('div', { class: 'reveal-block', id: 'review-answer-block', tabindex: '-1' });
     if (card.type === 'blank-page') {
       if (card.buildSvg) {
         answerArea.appendChild(el('div', { class: 'svg-stage' }, [card.buildSvg()]));
       }
-      answerArea.appendChild(el('h3', { text: 'Marking Checklist' }));
+      answerArea.appendChild(el('h2', { class: 'reveal-heading', text: 'Marking Checklist' }));
       answerArea.appendChild(
         el(
           'ul',
           { class: 'rubric-list' },
-          card.rubric.map((item) => el('li', {}, [el('span', { text: '✓' }), el('span', { text: item })]))
+          card.rubric.map((item) => el('li', {}, [el('span', { text: '✓', 'aria-hidden': 'true' }), el('span', { text: item })]))
         )
       );
     } else if (card.type === 'calc-variant' && variantData) {
-      answerArea.appendChild(createWorkingPanel('Worked Solution', variantData.steps));
+      answerArea.appendChild(createWorkingPanel('Worked Solution', variantData.steps, '', 'h2'));
     } else if (card.type === 'compare') {
       answerArea.appendChild(createCompareTable(card.headers, card.rows));
     } else {
@@ -402,6 +481,7 @@ function renderReviewDeck() {
     }
     cardEl.appendChild(answerArea);
   }
+  cardEl.appendChild(liveStatus);
 
   main.appendChild(cardEl);
 
@@ -415,76 +495,138 @@ function renderReviewDeck() {
           text: 'Reveal answer & rubric',
           onClick: () => {
             reviewReveal = true;
-            renderReviewDeck();
+            renderReviewDeck('reveal');
           }
         })
       ])
     );
-    main.appendChild(el('p', { class: 'kbd-hint', text: 'Space to reveal · [ / ] to switch weeks' }));
+    main.appendChild(el('p', { class: 'kbd-hint', text: 'Space to reveal   [ / ] to switch weeks' }));
   } else {
     main.appendChild(
-      el('div', { class: 'grade-bar grade-bar-sticky' }, [
+      el('div', { class: 'grade-bar grade-bar-sticky', role: 'group', 'aria-label': 'Grade card' }, [
         el('button', {
           type: 'button',
+          id: 'btn-grade-again',
           class: 'btn btn-again',
-          text: '1 · Again',
+          text: '1 Again',
           onClick: () => handleGrade(card.id, 'again')
         }),
         el('button', {
           type: 'button',
+          id: 'btn-grade-good',
           class: 'btn btn-good',
-          text: '2 · Good (+2d)',
+          text: '2 Good (+2d)',
           onClick: () => handleGrade(card.id, 'good')
         }),
         el('button', {
           type: 'button',
+          id: 'btn-grade-easy',
           class: 'btn btn-easy',
-          text: '3 · Easy (+5d)',
+          text: '3 Easy (+5d)',
           onClick: () => handleGrade(card.id, 'easy')
         })
       ])
     );
-    main.appendChild(el('p', { class: 'kbd-hint', text: '1 Again · 2 Good · 3 Easy' }));
+    main.appendChild(el('p', { class: 'kbd-hint', text: '1 Again   2 Good   3 Easy' }));
+  }
+
+  // Preserve keyboard/VoiceOver focus across Reveal & Grade DOM swaps ([S6], [P3], [O6])
+  if (focusTarget === 'reveal') {
+    document.getElementById('btn-grade-again')?.focus({ preventScroll: true });
+  } else if (focusTarget === 'next') {
+    document.getElementById('btn-reveal-card')?.focus({ preventScroll: true });
   }
 }
 
 function handleGrade(cardId, grade) {
+  const prevRec = appState.cards[cardId] ? { ...appState.cards[cardId] } : null;
+  const prevQueue = [...reviewSessionQueue];
+  const prevFilter = reviewFilter;
+
   const next = gradeCard(appState, cardId, grade);
+  reviewSessionQueue = advanceReviewSessionQueue(reviewSessionQueue, cardId, grade);
   reviewReveal = false;
   reviewVariantSeed = Math.floor(Math.random() * 9000) + 1000;
   persist(next);
-  renderReviewDeck();
+  renderReviewDeck('next');
+
+  const gradeText = grade === 'again' ? 'Again (moved to back)' : grade === 'good' ? 'Good (+2 days)' : 'Easy (+5 days)';
+  showToast(`Graded ${gradeText}.`, {
+    durationMs: 6000,
+    actionLabel: 'Undo',
+    onAction: () => {
+      const restoredCards = { ...appState.cards };
+      if (prevRec) restoredCards[cardId] = prevRec;
+      else delete restoredCards[cardId];
+      reviewFilter = prevFilter;
+      reviewSessionFilter = prevFilter;
+      reviewSessionQueue = prevQueue;
+      reviewReveal = false;
+      persist({ ...appState, cards: restoredCards });
+      renderReviewDeck('next');
+    }
+  });
 }
 
 /* ==========================================================================
-   JSON Export / Import (Schema-Validated Merge)
+   JSON Export / Import (iOS Share-Safe + Schema-Validated Merge)
    ========================================================================== */
 
-function triggerExportJson() {
+async function triggerExportJson() {
   const nowIso = new Date().toISOString();
-  const next = { ...appState, lastBackupUtc: nowIso };
-  persist(next);
+  const payload = { ...appState, lastBackupUtc: nowIso };
+  const fileName = `elec0137-backup-${nowIso.slice(0, 10)}.json`;
+  const jsonText = JSON.stringify(payload, null, 2);
 
-  const blob = new Blob([JSON.stringify(next, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = el('a', { href: url, download: `elec0137-backup-${nowIso.slice(0, 10)}.json` });
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-  showToast('Backup exported to JSON.');
+  // Prefer native Web Share with File on iPadOS standalone PWAs ([S2], [O5])
+  try {
+    if (typeof File !== 'undefined' && navigator.share && navigator.canShare) {
+      const file = new File([jsonText], fileName, { type: 'application/json' });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'ELEC0137 Study Backup' });
+        persist(payload);
+        showToast('Backup shared successfully.');
+        return;
+      }
+    }
+  } catch (err) {
+    if (err?.name === 'AbortError') return; // User canceled share sheet; do not stamp lastBackupUtc
+  }
+
+  // Standard download fallback with delayed Blob revoke for iOS Safari ([S2])
+  try {
+    const blob = new Blob([jsonText], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = el('a', { href: url, download: fileName });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    persist(payload);
+    showToast('Backup exported to JSON.');
+  } catch (err) {
+    showToast(`Export failed: ${err?.message || 'Unable to save file.'}`, { persist: true });
+  }
 }
 
 function handleImportFile(file) {
   if (!file) return;
+  if (file.size > 200_000) {
+    showToast('Import failed: File exceeds the 200 KB limit. Select an ELEC0137 backup JSON file.', { persist: true });
+    return;
+  }
   const reader = new FileReader();
+  reader.onerror = () => {
+    showToast('Import failed: Could not read the selected file. Try exporting a fresh backup.', { persist: true });
+  };
   reader.onload = () => {
     const knownIds = new Set(getAllCards().map((c) => c.id));
     const res = validateAndMergeImport(appState, String(reader.result || ''), knownIds);
     if (!res.ok) {
-      showToast(`Import failed: ${res.error} Check that you selected an ELEC0137 backup JSON file.`);
+      showToast(`Import failed: ${res.error} Check that you selected an ELEC0137 backup JSON file.`, { persist: true });
       return;
     }
+    reviewSessionFilter = null; // rebuild queue with merged state
     persist(res.state);
     showToast(`Merged ${res.importedCount} cards (${res.skippedCount} skipped).`);
     route();
@@ -506,18 +648,19 @@ function parseHash() {
     return { view: 'review', filter: valid ? f : 'due' };
   }
   if (WEEKS.some((w) => w.id === base)) return { view: base };
-  if (base.startsWith('sec-') || base.startsWith('lab-')) return null;
   return { view: 'w1' };
 }
 
 function route() {
   const parsed = parseHash();
-  if (!parsed) return;
   renderTopNav(parsed.view);
 
   try {
     if (parsed.view === 'review') {
+      const filterChanged = reviewFilter !== parsed.filter;
       reviewFilter = parsed.filter;
+      if (filterChanged) reviewReveal = false;
+      ensureSessionQueue(reviewFilter, filterChanged);
       renderReviewDeck();
     } else {
       renderWeekSheet(parsed.view);
@@ -535,20 +678,26 @@ function route() {
   }
 
   window.scrollTo({ top: 0, behavior: 'instant' });
+  if (!isInitialBootRoute) {
+    document.getElementById('main-content')?.focus({ preventScroll: true });
+  }
+  isInitialBootRoute = false;
   updateGlobalChrome();
 }
 
 function registerKeyboardShortcuts() {
   window.addEventListener('keydown', (e) => {
-    if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const target = e.target;
+    if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) return;
     const parsed = parseHash();
-    if (!parsed) return;
 
     if (parsed.view === 'review' && currentReviewCardId) {
-      if (e.code === 'Space' && !reviewReveal) {
+      const isNeutralTarget = !target || target === document.body || target.id === 'main-content';
+      if (e.code === 'Space' && !reviewReveal && isNeutralTarget) {
         e.preventDefault();
         reviewReveal = true;
-        renderReviewDeck();
+        renderReviewDeck('reveal');
       } else if (reviewReveal && e.key === '1') {
         handleGrade(currentReviewCardId, 'again');
       } else if (reviewReveal && e.key === '2') {
@@ -568,6 +717,16 @@ function registerKeyboardShortcuts() {
   });
 }
 
+function promptSwUpdate(waitingWorker) {
+  showToast('A newer study version is ready.', {
+    persist: true,
+    actionLabel: 'Reload',
+    onAction: () => {
+      waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    }
+  });
+}
+
 async function initOfflineSupport() {
   const chip = document.getElementById('offline-status');
   await requestPersistentStorage();
@@ -577,24 +736,45 @@ async function initOfflineSupport() {
     return;
   }
 
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloading) return;
+    reloading = true;
+    window.location.reload();
+  });
+
   try {
     const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
-    const active = reg.active || reg.waiting || reg.installing;
-    if (active && chip) {
+
+    if (reg.waiting && navigator.serviceWorker.controller) {
+      promptSwUpdate(reg.waiting);
+    }
+
+    reg.addEventListener('updatefound', () => {
+      const incoming = reg.installing;
+      if (!incoming) return;
+      incoming.addEventListener('statechange', () => {
+        if (incoming.state === 'installed' && navigator.serviceWorker.controller) {
+          promptSwUpdate(incoming);
+        }
+      });
+    });
+
+    if (chip) chip.textContent = 'Caching…';
+    const readyReg = await navigator.serviceWorker.ready;
+    const worker = readyReg.active;
+    if (worker && chip) {
       const channel = new MessageChannel();
       channel.port1.onmessage = (ev) => {
-        if (ev.data?.version) {
-          chip.textContent = `Offline ✓ ${ev.data.version.replace('elec0137-', '')}`;
+        const { version, cachedCount, expectedCount } = ev.data || {};
+        if (version && cachedCount >= expectedCount) {
+          chip.textContent = `Offline ✓ ${version.replace('elec0137-', '')}`;
           chip.classList.add('is-ready');
+        } else if (version) {
+          chip.textContent = `Caching (${cachedCount || 0}/${expectedCount || '?'})`;
         }
       };
-      active.postMessage({ type: 'GET_VERSION' }, [channel.port2]);
-      setTimeout(() => {
-        if (!chip.classList.contains('is-ready')) {
-          chip.textContent = 'Offline ✓ v4';
-          chip.classList.add('is-ready');
-        }
-      }, 600);
+      worker.postMessage({ type: 'GET_VERSION' }, [channel.port2]);
     }
   } catch {
     if (chip) chip.textContent = 'Offline unavailable';
