@@ -155,6 +155,10 @@ export function createRangeControl({ label, min, max, step = 1, value, formatVal
     setValue(nextVal) {
       input.value = String(nextVal);
       readout.textContent = formatValue ? formatValue(nextVal) : String(nextVal);
+    },
+    setDisabled(disabled) {
+      input.disabled = Boolean(disabled);
+      group.classList.toggle('is-disabled', Boolean(disabled));
     }
   };
 }
@@ -173,7 +177,7 @@ export function createWorkingPanel(title, steps, callout = '', headingTag = 'h4'
     el(
       'ol',
       { class: 'working-steps' },
-      steps.map((s) => el('li', { text: s }))
+      steps.map((s) => el('li', { text: String(s).replace(/^\d+\.\s+/, '') }))
     ),
     callout ? el('div', { class: 'callout-box', text: callout }) : null
   ]);

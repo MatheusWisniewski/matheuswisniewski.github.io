@@ -155,7 +155,7 @@ function mountLab1StackComparator(container) {
 
   const header = el('div', { class: 'lab-header' }, [
     el('div', {}, [
-      el('span', { class: 'lab-badge', text: 'LAB 1 · LIGHTWEIGHT VIRTUALIZATION (SLIDES 34–43)' }),
+      el('span', { class: 'lab-badge', text: 'Lab 1: Lightweight Virtualization (Slides 34–43)' }),
       el('h3', { class: 'lab-title', text: 'Standard VM vs. Linux Container vs. Unikernel Explorer' })
     ])
   ]);
@@ -207,7 +207,7 @@ export const week6 = {
 
   tutorials: [
     {
-      code: 'EXAM PRACTICE · W6 Q1',
+      code: 'Exam Practice: W6 Q1',
       title: 'Compare Standard VMs, Linux Containers, and Unikernels for Edge Cloud Services',
       prompt: 'Why are traditional VMs poorly suited to dense mobile edge cloud servers, and how do Linux Containers and Unikernels each address these drawbacks?',
       steps: [

@@ -222,7 +222,7 @@ function mountLab1ElectricalLimits(container) {
 
   const header = el('div', { class: 'lab-header' }, [
     el('div', {}, [
-      el('span', { class: 'lab-badge', text: 'LAB 1 · ELECTRICAL LIMITS (Q5 & Q6)' }),
+      el('span', { class: 'lab-badge', text: 'Lab 1: Electrical Limits (Q5 & Q6)' }),
       el('h3', { class: 'lab-title', text: 'On-Chip Wire Resistance & PCB LVDS Power Lab' })
     ])
   ]);
@@ -342,7 +342,7 @@ function mountLab2OcsPapers(container) {
 
   const header = el('div', { class: 'lab-header' }, [
     el('div', {}, [
-      el('span', { class: 'lab-badge', text: 'LAB 2 · OCS RESEARCH PAPERS' }),
+      el('span', { class: 'lab-badge', text: 'Lab 2: OCS Research Papers' }),
       el('h3', { class: 'lab-title', text: 'Optical Circuit Switching Comparator: Jupiter vs. PULSE vs. Sirius' })
     ])
   ]);
@@ -397,7 +397,7 @@ export const week3 = {
 
   tutorials: [
     {
-      code: 'TUTORIAL W1–W3 · Q5',
+      code: 'Tutorial W1–W3: Q5',
       title: 'Low-Frequency Resistance of a 4 cm Intel 45nm M8 Wire',
       prompt: 'Calculate the resistance at low frequencies of a 4 cm long wire using the M8 layer of the Intel 45nm process.',
       steps: [
@@ -409,7 +409,7 @@ export const week3 = {
       trapWarning: 'Convert cm → m (0.04) and nm → m (10⁻⁹) cleanly. Note that "low frequencies" means uniform current density (ignore skin effect).'
     },
     {
-      code: 'TUTORIAL W1–W3 · Q6',
+      code: 'Tutorial W1–W3: Q6',
       title: 'Power Consumption of a 5 cm PCB LVDS Link (350 mV p-p)',
       prompt: 'Calculate the power consumption of a chip-to-chip LVDS link of 5 cm across a printed circuit board between a processor and a memory for an electronic transmission line with swing voltage of 350 mV peak-to-peak.',
       steps: [
@@ -421,7 +421,7 @@ export const week3 = {
       trapWarning: 'State Z₀ = 50 Ω (R_diff = 100 Ω) explicitly and mention that 5 cm does not enter the matched LVDS DC power formula.'
     },
     {
-      code: 'TUTORIAL W1–W3 · Q8',
+      code: 'Tutorial W1–W3: Q8',
       title: 'Impact of No Practical Optical Memory on Control & Arbitration',
       prompt: 'Explain how the lack of a practical optical memory affects the control and arbitration scheme for switched optical networks.',
       steps: [

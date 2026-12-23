@@ -204,30 +204,32 @@ function renderMaldivesBanner() {
     return;
   }
 
-  let msg = 'iPad offline tip: Add this page to your Home Screen in Safari so iOS keeps your review history past 7 days, and export a backup before traveling.';
+  let msg = 'Offline tip: Add to iPad Home Screen and export a backup before travel.';
   if (isStandalone && staleBackup) {
     msg = backupAgeDays === null
-      ? `Backup reminder: You have ${reviewedCount} graded cards with no JSON backup yet.`
-      : `Backup reminder: Last backup was ${backupAgeDays} days ago. Export a fresh JSON backup before traveling.`;
+      ? `${reviewedCount} graded cards with no backup yet.`
+      : `Last backup was ${backupAgeDays} days ago — export a fresh backup.`;
   }
 
   clearNode(banner);
   banner.hidden = false;
-  banner.appendChild(el('span', { class: 'notice-copy', text: msg }));
   banner.appendChild(
-    el('div', { class: 'notice-actions' }, [
-      el('button', {
-        type: 'button',
-        class: 'btn',
-        text: 'Export backup',
-        onClick: triggerExportJson
-      }),
-      el('button', {
-        type: 'button',
-        class: 'text-btn',
-        text: 'Dismiss',
-        onClick: () => persist({ ...appState, bannerDismissed: true })
-      })
+    el('div', { class: 'notice-inner' }, [
+      el('span', { class: 'notice-copy', text: msg }),
+      el('div', { class: 'notice-actions' }, [
+        el('button', {
+          type: 'button',
+          class: 'text-btn notice-btn',
+          text: 'Export',
+          onClick: triggerExportJson
+        }),
+        el('button', {
+          type: 'button',
+          class: 'text-btn notice-btn-muted',
+          text: 'Dismiss',
+          onClick: () => persist({ ...appState, bannerDismissed: true })
+        })
+      ])
     ])
   );
 }
@@ -256,10 +258,12 @@ function renderWeekSheet(weekId) {
     el('h1', { class: 'week-title', text: week.title }),
     el('p', { class: 'week-subtitle', text: week.subtitle }),
     el('div', { class: 'section-jump', role: 'navigation', 'aria-label': 'Jump to section' }, [
-      el('button', { type: 'button', class: 'jump-link', text: 'Summary', onClick: () => scrollToSection('sec-summary') }),
-      el('button', { type: 'button', class: 'jump-link', text: `Interactive Labs (${week.labs.length})`, onClick: () => scrollToSection('sec-labs') }),
-      el('button', { type: 'button', class: 'jump-link', text: `Worked Tutorials (${week.tutorials.length})`, onClick: () => scrollToSection('sec-tutorials') }),
-      el('a', { class: 'jump-link', href: `#review?filter=${week.id}`, text: `Review ${week.shortLabel} (${week.cards.length})` })
+      el('div', { class: 'section-jump-links' }, [
+        el('button', { type: 'button', class: 'jump-link', text: 'Summary', onClick: () => scrollToSection('sec-summary') }),
+        el('button', { type: 'button', class: 'jump-link', text: `Labs (${week.labs.length})`, onClick: () => scrollToSection('sec-labs') }),
+        el('button', { type: 'button', class: 'jump-link', text: `Tutorials (${week.tutorials.length})`, onClick: () => scrollToSection('sec-tutorials') })
+      ]),
+      el('a', { class: 'btn btn-primary jump-cta', href: `#review?filter=${week.id}`, text: `Practice ${week.shortLabel} (${week.cards.length}) →` })
     ])
   ]);
   main.appendChild(header);
@@ -348,12 +352,15 @@ function renderReviewDeck(focusTarget = null) {
 
   ensureSessionQueue(reviewFilter, false);
 
-  const header = el('header', { class: 'week-header' }, [
+  const shell = el('div', { class: 'review-shell' });
+  main.appendChild(shell);
+
+  const header = el('header', { class: 'week-header review-header' }, [
     el('p', { class: 'week-kicker', text: '3-Box Leitner Spaced Repetition' }),
     el('h1', { class: 'week-title', text: 'Active Recall & Blank-Page Drills' }),
-    el('p', { class: 'week-subtitle', text: 'Again rotates to the back of this session, Good schedules +2 days, Easy schedules +5 days.' })
+    el('p', { class: 'week-subtitle', text: 'Again rotates to the back; Good adds 2 days; Easy adds 5 days.' })
   ]);
-  main.appendChild(header);
+  shell.appendChild(header);
 
   const filterOptions = [
     { id: 'due', label: `Due (${getFilteredCards('due').length})` },
@@ -368,7 +375,7 @@ function renderReviewDeck(focusTarget = null) {
       filterOptions.map((f) =>
         el('button', {
           type: 'button',
-          class: 'seg-btn',
+          class: 'filter-tab',
           'aria-pressed': String(reviewFilter === f.id),
           text: f.label,
           onClick: () => setReviewFilter(f.id)
@@ -376,7 +383,8 @@ function renderReviewDeck(focusTarget = null) {
       )
     )
   ]);
-  main.appendChild(toolbar);
+  shell.appendChild(toolbar);
+  toolbar.querySelector('.filter-tab[aria-pressed="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 
   const allById = new Map(getAllCards().map((c) => [c.id, c]));
   reviewSessionQueue = reviewSessionQueue.filter((id) => allById.has(id));
@@ -384,7 +392,7 @@ function renderReviewDeck(focusTarget = null) {
   if (reviewSessionQueue.length === 0) {
     currentReviewCardId = null;
     const isDueFilter = reviewFilter === 'due';
-    main.appendChild(
+    shell.appendChild(
       el('section', { class: 'review-card', id: 'active-review-card' }, [
         el('h2', { class: 'section-heading', text: isDueFilter ? 'All due cards finished' : 'Session complete' }),
         el('p', {
@@ -425,11 +433,11 @@ function renderReviewDeck(focusTarget = null) {
   const cardEl = el('section', { class: 'review-card', id: 'active-review-card' });
   cardEl.appendChild(
     el('div', { class: 'card-meta-row' }, [
-      el('span', { class: 'card-type-pill', text: card.tag }),
+      el('span', { class: 'card-type-pill', text: card.tag.replace(/\s*·\s*/g, ': ') }),
       el('div', { class: 'card-meta-stats' }, [
-        el('span', { text: rec ? `Box ${rec.box}` : 'New card' }),
-        rec ? el('span', { text: `Reviewed ${rec.reviews}×` }) : el('span', { text: 'Box 1' }),
-        el('span', { text: `${reviewSessionQueue.length} left` })
+        el('span', { class: 'meta-stat', text: rec ? `Box ${rec.box}` : 'New' }),
+        rec ? el('span', { class: 'meta-stat', text: `${rec.reviews}×` }) : el('span', { class: 'meta-stat', text: 'Box 1' }),
+        el('span', { class: 'meta-stat', text: `${reviewSessionQueue.length} left` })
       ])
     ])
   );
@@ -483,10 +491,10 @@ function renderReviewDeck(focusTarget = null) {
   }
   cardEl.appendChild(liveStatus);
 
-  main.appendChild(cardEl);
+  shell.appendChild(cardEl);
 
   if (!reviewReveal) {
-    main.appendChild(
+    shell.appendChild(
       el('div', { class: 'grade-bar-single grade-bar-sticky' }, [
         el('button', {
           type: 'button',
@@ -500,9 +508,9 @@ function renderReviewDeck(focusTarget = null) {
         })
       ])
     );
-    main.appendChild(el('p', { class: 'kbd-hint', text: 'Space to reveal   [ / ] to switch weeks' }));
+    shell.appendChild(el('p', { class: 'kbd-hint', text: 'Space to reveal   [ / ] to switch weeks' }));
   } else {
-    main.appendChild(
+    shell.appendChild(
       el('div', { class: 'grade-bar grade-bar-sticky', role: 'group', 'aria-label': 'Grade card' }, [
         el('button', {
           type: 'button',
@@ -527,7 +535,7 @@ function renderReviewDeck(focusTarget = null) {
         })
       ])
     );
-    main.appendChild(el('p', { class: 'kbd-hint', text: '1 Again   2 Good   3 Easy' }));
+    shell.appendChild(el('p', { class: 'kbd-hint', text: '1 Again   2 Good   3 Easy' }));
   }
 
   // Preserve keyboard/VoiceOver focus across Reveal & Grade DOM swaps ([S6], [P3], [O6])

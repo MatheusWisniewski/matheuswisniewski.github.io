@@ -113,7 +113,7 @@ function mountLab1CacheSim(container) {
     sim.steps.forEach((st, idx) => {
       const x = startX + idx * cellW;
       svg.appendChild(svgEl('rect', { x, y: 8, width: cellW - 4, height: 22, rx: 4, fill: 'var(--surface-alt)', stroke: 'var(--border-strong)' }));
-      svg.appendChild(svgEl('text', { x: x + (cellW - 4) / 2, y: 23, 'text-anchor': 'middle', fill: 'var(--ink)', 'font-size': 12, 'font-family': 'var(--font-mono)', 'font-weight': 800, text: st.key }));
+      svg.appendChild(svgEl('text', { x: x + (cellW - 4) / 2, y: 23, 'text-anchor': 'middle', fill: 'var(--ink)', 'font-size': 12, 'font-family': 'var(--font-mono)', 'font-weight': 700, text: st.key }));
 
       const pillFill = st.hit ? 'var(--teal)' : 'var(--amber)';
       svg.appendChild(svgEl('rect', { x, y: 34, width: cellW - 4, height: 22, rx: 4, fill: pillFill }));
@@ -188,7 +188,7 @@ function mountLab1CacheSim(container) {
 
   const header = el('div', { class: 'lab-header' }, [
     el('div', {}, [
-      el('span', { class: 'lab-badge', text: 'LAB 1 · CACHE EVICTION SIMULATOR (SLIDES 31–48)' }),
+      el('span', { class: 'lab-badge', text: 'Lab 1: Cache Eviction Simulator (Slides 31–48)' }),
       el('h3', { class: 'lab-title', text: 'Step-by-Step Cache Replacement & AMAT Lab' })
     ])
   ]);
@@ -305,7 +305,7 @@ function mountLab2CdnAdmission(container) {
 
   const header = el('div', { class: 'lab-header' }, [
     el('div', {}, [
-      el('span', { class: 'lab-badge', text: 'LAB 2 · DISTRIBUTED CACHING & CDNS (SLIDES 62–68)' }),
+      el('span', { class: 'lab-badge', text: 'Lab 2: Distributed Caching & CDNs (Slides 62–68)' }),
       el('h3', { class: 'lab-title', text: 'CDN Cache Admission Policy Explorer' })
     ])
   ]);
@@ -360,7 +360,7 @@ export const week7 = {
 
   tutorials: [
     {
-      code: 'EXAM PRACTICE · W7 Q1',
+      code: 'Exam Practice: W7 Q1',
       title: 'FIFO vs. LRU Hand-Trace, O(1) LRU Structure & AMAT Calculation',
       prompt: 'Trace the request sequence A, B, C, A, D, B, E on a 3-slot empty cache under (a) FIFO and (b) LRU. Then explain how LRU achieves O(1) lookup and eviction, and compute AMAT if T_hit = 1 ns and T_miss = 50 ns for LRU.',
       steps: [

@@ -145,7 +145,7 @@ function mountLab1VirtRings(container) {
     const badgeStroke = out.safe ? 'var(--teal)' : 'var(--crimson)';
     const badgeFill = out.safe ? 'var(--surface-tint)' : 'var(--surface-amber)';
     svg.appendChild(svgEl('rect', { x: 568, y: 28, width: 172, height: 154, rx: 8, fill: badgeFill, stroke: badgeStroke, 'stroke-width': 2 }));
-    svg.appendChild(svgEl('text', { x: 654, y: 62, 'text-anchor': 'middle', fill: 'var(--ink)', 'font-size': 13, 'font-weight': 800, text: out.safe ? 'SAFE / HANDLED' : 'SILENT FAILURE!' }));
+    svg.appendChild(svgEl('text', { x: 654, y: 62, 'text-anchor': 'middle', fill: 'var(--ink)', 'font-size': 13, 'font-weight': 700, text: out.safe ? 'SAFE / HANDLED' : 'SILENT FAILURE!' }));
     svg.appendChild(svgEl('text', { x: 654, y: 92, 'text-anchor': 'middle', fill: 'var(--ink)', 'font-size': 12, 'font-family': 'var(--font-mono)', 'font-weight': 700, text: `Op: ${state.instr.toUpperCase()}` }));
     svg.appendChild(svgEl('text', { x: 654, y: 122, 'text-anchor': 'middle', fill: 'var(--ink-muted)', 'font-size': 12, text: out.safe ? 'Isolation preserved' : 'IF flag silently' }));
     svg.appendChild(svgEl('text', { x: 654, y: 142, 'text-anchor': 'middle', fill: 'var(--ink-muted)', 'font-size': 12, text: out.safe ? 'across tenants' : 'ignored — no trap!' }));
@@ -167,7 +167,7 @@ function mountLab1VirtRings(container) {
 
   const header = el('div', { class: 'lab-header' }, [
     el('div', {}, [
-      el('span', { class: 'lab-badge', text: 'LAB 1 · CPU VIRTUALIZATION (SLIDES 11–32)' }),
+      el('span', { class: 'lab-badge', text: 'Lab 1: CPU Virtualization (Slides 11–32)' }),
       el('h3', { class: 'lab-title', text: 'Protection Rings, x86 POPF Trap & Hypervisor Explorer' })
     ])
   ]);
@@ -225,7 +225,7 @@ export const week5 = {
 
   tutorials: [
     {
-      code: 'EXAM PRACTICE · W5 Q1',
+      code: 'Exam Practice: W5 Q1',
       title: 'Why Classic Trap-and-Emulate Fails on x86 & Two Software Solutions',
       prompt: 'Explain how Trap-and-Emulate virtualization uses hardware protection rings, why it fails for certain x86 instructions such as POPF, and compare Binary Translation vs. Paravirtualization as solutions.',
       steps: [

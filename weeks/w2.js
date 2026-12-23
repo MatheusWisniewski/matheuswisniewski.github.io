@@ -455,10 +455,11 @@ function mountLab1TopologyPlayground(container) {
     });
 
     if (state.showBisection && graph.cutLine) {
+      const cutY1 = Math.max(26, graph.cutLine.y1);
       svg.appendChild(
         svgEl('line', {
           x1: graph.cutLine.x1,
-          y1: graph.cutLine.y1,
+          y1: cutY1,
           x2: graph.cutLine.x2,
           y2: graph.cutLine.y2,
           stroke: 'var(--amber)',
@@ -466,16 +467,27 @@ function mountLab1TopologyPlayground(container) {
           'stroke-dasharray': '8 5'
         })
       );
+      const cutLabel = `Bisection Cut = ${cutCount} links`;
+      svg.appendChild(
+        svgEl('rect', {
+          x: graph.cutLine.x1 - 92,
+          y: 2,
+          width: 184,
+          height: 20,
+          rx: 4,
+          fill: 'var(--bg)'
+        })
+      );
       svg.appendChild(
         svgEl('text', {
           x: graph.cutLine.x1,
-          y: 14,
+          y: 16,
           'text-anchor': 'middle',
           fill: 'var(--amber)',
           'font-size': 11.5,
-          'font-weight': 700,
+          'font-weight': 600,
           'font-family': 'var(--font-mono)',
-          text: `Bisection Cut = ${cutCount} links`
+          text: cutLabel
         })
       );
     }
@@ -648,7 +660,7 @@ function mountLab1TopologyPlayground(container) {
 
   const header = el('div', { class: 'lab-header' }, [
     el('div', {}, [
-      el('span', { class: 'lab-badge', text: 'LAB 1 · WEEK 2 TOPOLOGIES (Q4 & Q7)' }),
+      el('span', { class: 'lab-badge', text: 'Lab 1: Week 2 Topologies (Q4 & Q7)' }),
       el('h3', { class: 'lab-title', text: 'Interactive Network Topologies & Metrics Playground' })
     ]),
     el('div', { class: 'lab-actions' }, [
@@ -835,7 +847,7 @@ function mountLab2ScalingRace(container) {
 
   const header = el('div', { class: 'lab-header' }, [
     el('div', {}, [
-      el('span', { class: 'lab-badge', text: 'LAB 2 · SCALING TRADE-OFFS' }),
+      el('span', { class: 'lab-badge', text: 'Lab 2: Scaling Trade-Offs' }),
       el('h3', { class: 'lab-title', text: 'Topology Scaling Race (N = 4 to 1,024 Nodes)' })
     ])
   ]);
@@ -1005,7 +1017,7 @@ function mountLab3ClosSwitch(container) {
 
   const header = el('div', { class: 'lab-header' }, [
     el('div', {}, [
-      el('span', { class: 'lab-badge', text: 'LAB 3 · DIGITAL CIRCUIT SWITCHING (Q3)' }),
+      el('span', { class: 'lab-badge', text: 'Lab 3: Digital Circuit Switching (Q3)' }),
       el('h3', { class: 'lab-title', text: '3-Stage Clos Digital Cross-Connect & Blocking Calculator' })
     ]),
     el('div', { class: 'lab-actions' }, [
@@ -1079,7 +1091,7 @@ export const week2 = {
 
   tutorials: [
     {
-      code: 'TUTORIAL W1–W3 · Q3',
+      code: 'Tutorial W1–W3: Q3',
       title: '3-Stage 1000×1000 Digital Cross-Connect (10:1 Concentration) & Blocking',
       prompt: '(a) Explain, with the aid of a diagram, a three-stage 1000×1000 digital cross-connect with 10:1 concentration. Calculate the number of cross-points. (b) Assuming an internal link occupancy of 0.5, calculate the blocking probability. What happens if we increase center-stage switches to 100?',
       steps: [
@@ -1093,7 +1105,7 @@ export const week2 = {
       trapWarning: 'Exam Trap: Make sure you use internal link occupancy p = 0.5 directly in (1 − (1 − p)²)ᵏ — don\'t multiply p by 10 again (p = 10a is already the concentrated internal occupancy!).'
     },
     {
-      code: 'TUTORIAL W1–W3 · Q4',
+      code: 'Tutorial W1–W3: Q4',
       title: '2D Mesh vs. 4-ary 2-Cube for 16 Nodes',
       prompt: 'With the aid of a diagram explain the two dimensional mesh topology and the 4-ary 2-cube topology for 16 nodes. Provide the formulas to measure the number of nodes, the diameter and bisection bandwidth of both architectures. Explain any differences or similarities.',
       steps: [
@@ -1107,7 +1119,7 @@ export const week2 = {
       trapWarning: 'Exam Tip: State the Slide 19 non-wraparound k-ary d-cube formulas explicitly AND mention the mod-k wrap-around (torus) case—that covers both interpretations for full marks!'
     },
     {
-      code: 'TUTORIAL W1–W3 · Q7',
+      code: 'Tutorial W1–W3: Q7',
       title: 'Minimum & Maximum Hops in a 64-Node 2D Mesh',
       prompt: 'What is the minimum and maximum number of hops a packet must take in a 64-node 2D mesh network?',
       steps: [

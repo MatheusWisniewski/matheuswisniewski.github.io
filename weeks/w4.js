@@ -84,25 +84,21 @@ function mountLab1TimeSync(container) {
     svg.appendChild(svgEl('text', { x: 595, y: 35, 'text-anchor': 'middle', fill: 'var(--ink)', 'font-size': 12, 'font-weight': 700, text: 'Subordinate (NYC)' }));
     svg.appendChild(svgEl('line', { x1: 595, y1: 48, x2: 595, y2: 205, stroke: 'var(--ink-muted)', 'stroke-width': 2 }));
 
-    if (state.mode === 'oneway') {
-      asymCtrl.element.hidden = true;
-    } else {
-      asymCtrl.element.hidden = false;
-    }
+    asymCtrl.setDisabled(state.mode === 'oneway');
 
     // Sync message: t1 -> t2
     svg.appendChild(svgEl('line', { x1: 165, y1: 72, x2: 588, y2: 112, stroke: 'var(--accent)', 'stroke-width': 2.5 }));
     svg.appendChild(svgEl('polygon', { points: '594,113 583,106 582,118', fill: 'var(--accent)' }));
     svg.appendChild(svgEl('text', { x: 152, y: 76, 'text-anchor': 'end', fill: 'var(--ink)', 'font-size': 12, 'font-family': 'var(--font-mono)', 'font-weight': 700, text: `t₁ = ${fmtNumber(res.t1, 1)} ms` }));
     svg.appendChild(svgEl('text', { x: 608, y: 116, 'text-anchor': 'start', fill: 'var(--ink)', 'font-size': 12, 'font-family': 'var(--font-mono)', 'font-weight': 700, text: `t₂ = ${fmtNumber(res.t2, 1)} ms` }));
-    svg.appendChild(svgEl('text', { x: 380, y: 70, 'text-anchor': 'middle', fill: 'var(--ink)', 'font-size': 11.5, 'font-weight': 650, text: `Sync (d_fwd = ${fmtNumber(res.fwdDelayMs, 1)} ms)` }));
+    svg.appendChild(svgEl('text', { x: 380, y: 70, 'text-anchor': 'middle', fill: 'var(--ink)', 'font-size': 11.5, 'font-weight': 600, text: `Sync (d_fwd = ${fmtNumber(res.fwdDelayMs, 1)} ms)` }));
 
     if (state.mode === 'twoway') {
       svg.appendChild(svgEl('line', { x1: 595, y1: 146, x2: 172, y2: 186, stroke: 'var(--teal)', 'stroke-width': 2.5 }));
       svg.appendChild(svgEl('polygon', { points: '166,187 177,180 178,192', fill: 'var(--teal)' }));
       svg.appendChild(svgEl('text', { x: 608, y: 150, 'text-anchor': 'start', fill: 'var(--ink)', 'font-size': 12, 'font-family': 'var(--font-mono)', 'font-weight': 700, text: `t₃ = ${fmtNumber(res.t3, 1)} ms` }));
       svg.appendChild(svgEl('text', { x: 152, y: 190, 'text-anchor': 'end', fill: 'var(--ink)', 'font-size': 12, 'font-family': 'var(--font-mono)', 'font-weight': 700, text: `t₄ = ${fmtNumber(res.t4, 1)} ms` }));
-      svg.appendChild(svgEl('text', { x: 380, y: 144, 'text-anchor': 'middle', fill: 'var(--ink)', 'font-size': 11.5, 'font-weight': 650, text: `Delay_Req (d_rev = ${fmtNumber(res.revDelayMs, 1)} ms)` }));
+      svg.appendChild(svgEl('text', { x: 380, y: 144, 'text-anchor': 'middle', fill: 'var(--ink)', 'font-size': 11.5, 'font-weight': 600, text: `Delay_Req (d_rev = ${fmtNumber(res.revDelayMs, 1)} ms)` }));
     } else {
       svg.appendChild(svgEl('text', { x: 380, y: 156, 'text-anchor': 'middle', fill: 'var(--ink-muted)', 'font-size': 12, text: 'One-way mode: No return timestamp' }));
       svg.appendChild(svgEl('text', { x: 380, y: 174, 'text-anchor': 'middle', fill: 'var(--ink-muted)', 'font-size': 12, text: '→ flight delay d directly corrupts offset!' }));
@@ -141,7 +137,7 @@ function mountLab1TimeSync(container) {
 
   const header = el('div', { class: 'lab-header' }, [
     el('div', {}, [
-      el('span', { class: 'lab-badge', text: 'LAB 1 · TIME SYNCHRONIZATION (W4 Q1)' }),
+      el('span', { class: 'lab-badge', text: 'Lab 1: Time Synchronization (W4 Q1)' }),
       el('h3', { class: 'lab-title', text: 'One-Way vs. Two-Way Timestamping & Delay Cancellation' })
     ])
   ]);
@@ -264,7 +260,7 @@ function mountLab2CidrSlicer(container) {
 
   const header = el('div', { class: 'lab-header' }, [
     el('div', {}, [
-      el('span', { class: 'lab-badge', text: 'LAB 2 · IPV4 SUBNETTING (W4 Q4)' }),
+      el('span', { class: 'lab-badge', text: 'Lab 2: IPv4 Subnetting (W4 Q4)' }),
       el('h3', { class: 'lab-title', text: 'IPv4 CIDR Prefix & 32-Bit Subnet Mask Slicer' })
     ])
   ]);
@@ -338,8 +334,9 @@ function mountLab3OspfDijkstra(container) {
   });
 
   function render() {
-    c1Ctrl.element.hidden = state.protocol === 'bgp';
-    c2Ctrl.element.hidden = state.protocol === 'bgp';
+    const isBgp = state.protocol === 'bgp';
+    c1Ctrl.setDisabled(isBgp);
+    c2Ctrl.setDisabled(isBgp);
 
     const rawEdges = [
       { u: 'R1', v: 'R2', cost: 6 },
@@ -351,7 +348,7 @@ function mountLab3OspfDijkstra(container) {
       { u: 'R4', v: 'R5', cost: 2 }
     ];
     const edges =
-      state.protocol === 'bgp'
+      isBgp
         ? rawEdges.map((e) => ({ ...e, cost: 1 }))
         : rawEdges;
 
@@ -376,19 +373,37 @@ function mountLab3OspfDijkstra(container) {
       const a = rMap[e.u];
       const b = rMap[e.v];
       const inTree = treeEdges.has([e.u, e.v].sort().join('-'));
-      svg.appendChild(
-        svgEl('line', {
-          x1: a.x,
-          y1: a.y,
-          x2: b.x,
-          y2: b.y,
-          stroke: inTree ? 'var(--accent)' : 'var(--ink-subtle)',
-          'stroke-width': inTree ? 3.5 : 1.75,
-          'stroke-dasharray': inTree ? null : '5 4'
-        })
-      );
-      const mx = (a.x + b.x) / 2;
-      const my = (a.y + b.y) / 2;
+      let mx = (a.x + b.x) / 2;
+      let my = (a.y + b.y) / 2;
+
+      if ((e.u === 'R3' && e.v === 'R5') || (e.u === 'R5' && e.v === 'R3')) {
+        // Gentle quadratic arc arching cleanly above R4 so it never grazes the R4 box
+        const cx = 458;
+        const cy = 92;
+        svg.appendChild(
+          svgEl('path', {
+            d: `M ${a.x} ${a.y} Q ${cx} ${cy} ${b.x} ${b.y}`,
+            fill: 'none',
+            stroke: inTree ? 'var(--accent)' : 'var(--ink-subtle)',
+            'stroke-width': inTree ? 3.5 : 1.75,
+            'stroke-dasharray': inTree ? null : '5 4'
+          })
+        );
+        mx = 0.25 * a.x + 0.5 * cx + 0.25 * b.x;
+        my = 0.25 * a.y + 0.5 * cy + 0.25 * b.y;
+      } else {
+        svg.appendChild(
+          svgEl('line', {
+            x1: a.x,
+            y1: a.y,
+            x2: b.x,
+            y2: b.y,
+            stroke: inTree ? 'var(--accent)' : 'var(--ink-subtle)',
+            'stroke-width': inTree ? 3.5 : 1.75,
+            'stroke-dasharray': inTree ? null : '5 4'
+          })
+        );
+      }
       svg.appendChild(svgEl('rect', { x: mx - 13, y: my - 11, width: 26, height: 20, rx: 4, fill: 'var(--surface)', stroke: inTree ? 'var(--accent)' : 'var(--ink-subtle)' }));
       svg.appendChild(svgEl('text', { x: mx, y: my + 4, 'text-anchor': 'middle', fill: 'var(--ink)', 'font-size': 12, 'font-family': 'var(--font-mono)', 'font-weight': 700, text: String(e.cost) }));
     });
@@ -432,7 +447,7 @@ function mountLab3OspfDijkstra(container) {
 
   const header = el('div', { class: 'lab-header' }, [
     el('div', {}, [
-      el('span', { class: 'lab-badge', text: 'LAB 3 · OSPF DIJKSTRA & BGP (EXACT W4 Q5)' }),
+      el('span', { class: 'lab-badge', text: 'Lab 3: OSPF Dijkstra & BGP (W4 Q5)' }),
       el('h3', { class: 'lab-title', text: 'Interactive OSPF Shortest-Path Tree & BGP Hop-Count Lab' })
     ])
   ]);
@@ -492,7 +507,7 @@ export const week4 = {
 
   tutorials: [
     {
-      code: 'TUTORIAL W4 · Q1',
+      code: 'Tutorial W4: Q1',
       title: 'London–NYC 5,800 km One-Way Timestamping, Flight Delay & Frequency Sync',
       prompt: 'Master at NPL London syncs a subordinate in NYC over a 5,800 km optical fiber WAN (v = 2×10⁸ m/s). Explain one-way timestamping + likely standard, calculate fiber delay & impact, and explain if frequency sync is possible one-way.',
       steps: [
@@ -504,7 +519,7 @@ export const week4 = {
       trapWarning: 'Always draw the timeline with t₁, t₂, t₁\', t₂\' and explicitly show d cancelling out in (t₂\' − t₂)!'
     },
     {
-      code: 'TUTORIAL W4 · Q2',
+      code: 'Tutorial W4: Q2',
       title: 'Unix Epoch UTC to TAI Conversion (2024-01-01 00:10:00.050)',
       prompt: 'Calculate UTC seconds and nanoseconds on 1st Jan 2024 at 00:10:00.050 using the Unix Epoch (1970-01-01), then convert to TAI given 27 leap seconds since 1970.',
       steps: [
@@ -516,7 +531,7 @@ export const week4 = {
       trapWarning: 'Count leap years carefully (1972 through 2020 inclusive = 13, NOT 14 — 2024 hasn\'t passed Feb 29 on Jan 1!). Note: real-world TAI−UTC is 37 s (10 s initial 1972 offset + 27 leap seconds), while this question specifies adding 27 s.'
     },
     {
-      code: 'TUTORIAL W4 · Q3',
+      code: 'Tutorial W4: Q3',
       title: 'PTP Synchronization in a 3-Tier Cloud Data Centre',
       prompt: 'Explain with a diagram how a 3-tier Cloud DCN is synchronized using PTP, indicating GM, BC, TC, and OC roles and achievable relative accuracy.',
       steps: [
@@ -528,7 +543,7 @@ export const week4 = {
       trapWarning: 'Draw all 3 tiers (Core, Aggregate, ToR) + Servers + GPS GM and clearly label GM, BC/TC, and OC!'
     },
     {
-      code: 'TUTORIAL W4 · Q4',
+      code: 'Tutorial W4: Q4',
       title: 'IPv4 Range 192.168.1.128 – 192.168.1.255 CIDR & Subnet Mask',
       prompt: 'For 192.168.1.128 to 192.168.1.255: (a) how many IP addresses, (b) CIDR prefix and subnet mask, (c) CIDR notation?',
       steps: [
@@ -540,7 +555,7 @@ export const week4 = {
       trapWarning: 'Always add +1 when counting an inclusive IP range (255 − 128 + 1 = 128, not 127!).'
     },
     {
-      code: 'TUTORIAL W4 · Q5',
+      code: 'Tutorial W4: Q5',
       title: 'OSPF Shortest Paths, Router 3 Forwarding Entry & BGP AS-Hop Ties',
       prompt: 'Given the 5-router mesh (R1–R2=6, R1–R3=6, R2–R3=6, R2–R4=5, R3–R4=5, R3–R5=2, R4–R5=2) with destination 10.0.4.0/24 on R4: (a) find OSPF shortest paths from R1, (b) write Router 3\'s routing table entry, (c) compare with BGP (AS-hop count) and tie handling.',
       steps: [

@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'elec0137-v6';
+const CACHE_VERSION = 'elec0137-v8';
 const NAV_TIMEOUT_MS = 2500;
 
 const PRECACHE_ASSETS = [
@@ -27,7 +27,9 @@ const PRECACHE_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_VERSION).then((cache) => cache.addAll(PRECACHE_ASSETS))
+    caches.open(CACHE_VERSION).then((cache) =>
+      cache.addAll(PRECACHE_ASSETS.map((url) => new Request(url, { cache: 'reload' })))
+    )
   );
 });
 

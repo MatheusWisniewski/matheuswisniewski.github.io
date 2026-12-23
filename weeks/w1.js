@@ -40,7 +40,9 @@ function buildRdmaBypassSvg() {
     svg.appendChild(svgEl('rect', { x: 28, y: s.y, width: 323, height: s.h, rx: 6, fill: s.fill, stroke: 'var(--border-strong)' }));
     svg.appendChild(svgEl('text', { x: 40, y: s.y + s.h / 2 + 5, fill: 'var(--ink)', 'font-size': 12, text: s.label }));
   });
-  svg.appendChild(svgEl('path', { d: 'M189 84 L189 96 M189 140 L189 154', stroke: 'var(--crimson)', 'stroke-width': 2 }));
+  svg.appendChild(svgEl('path', { d: 'M189 84 L189 94 M189 140 L189 152', stroke: 'var(--crimson)', 'stroke-width': 2 }));
+  svg.appendChild(svgEl('polygon', { points: '189,98 184,91 194,91', fill: 'var(--crimson)' }));
+  svg.appendChild(svgEl('polygon', { points: '189,156 184,149 194,149', fill: 'var(--crimson)' }));
 
   // Right box: InfiniBand RDMA
   svg.appendChild(svgEl('rect', { x: 393, y: 12, width: 355, height: 206, rx: 10, fill: 'var(--surface)', stroke: 'var(--accent)', 'stroke-width': 1.5 }));
@@ -49,16 +51,16 @@ function buildRdmaBypassSvg() {
   svg.appendChild(svgEl('rect', { x: 409, y: 50, width: 323, height: 38, rx: 6, fill: 'var(--surface-tint)', stroke: 'var(--accent)' }));
   svg.appendChild(svgEl('text', { x: 421, y: 74, fill: 'var(--ink)', 'font-size': 12, 'font-weight': 600, text: 'User App Memory  ↔  Queue Pair (SQ / RQ)' }));
 
-  svg.appendChild(svgEl('rect', { x: 409, y: 102, width: 150, height: 36, rx: 6, fill: 'var(--surface-alt)', stroke: 'var(--border)', 'stroke-dasharray': '4 3' }));
-  svg.appendChild(svgEl('text', { x: 420, y: 124, fill: 'var(--ink-subtle)', 'font-size': 11.5, text: 'OS Kernel (bypassed)' }));
+  svg.appendChild(svgEl('rect', { x: 409, y: 102, width: 158, height: 36, rx: 6, fill: 'var(--surface-alt)', stroke: 'var(--border)', 'stroke-dasharray': '4 3' }));
+  svg.appendChild(svgEl('text', { x: 421, y: 124, fill: 'var(--ink-subtle)', 'font-size': 11.5, text: 'OS Kernel (bypassed)' }));
 
   svg.appendChild(svgEl('rect', { x: 409, y: 156, width: 323, height: 42, rx: 6, fill: 'var(--surface-tint)', stroke: 'var(--accent)' }));
   svg.appendChild(svgEl('text', { x: 421, y: 181, fill: 'var(--ink)', 'font-size': 12, 'font-weight': 600, text: 'HCA (Hardware Offload DMA)  →  IB Fabric' }));
 
-  // Direct bypass arrow
-  svg.appendChild(svgEl('path', { d: 'M645 88 L645 154', stroke: 'var(--teal)', 'stroke-width': 3 }));
-  svg.appendChild(svgEl('polygon', { points: '645,156 639,146 651,146', fill: 'var(--teal)' }));
-  svg.appendChild(svgEl('text', { x: 575, y: 125, fill: 'var(--teal)', 'font-size': 11.5, 'font-weight': 700, text: 'Direct DMA' }));
+  // Direct bypass arrow (label cleanly to the right of the arrow — zero collision)
+  svg.appendChild(svgEl('path', { d: 'M602 88 L602 150', stroke: 'var(--teal)', 'stroke-width': 2.5 }));
+  svg.appendChild(svgEl('polygon', { points: '602,156 596,146 608,146', fill: 'var(--teal)' }));
+  svg.appendChild(svgEl('text', { x: 616, y: 124, fill: 'var(--teal)', 'font-size': 12, 'font-weight': 600, text: 'Direct DMA' }));
 
   return svg;
 }
@@ -339,7 +341,7 @@ function mountLab1IbGoodput(container) {
 
   const header = el('div', { class: 'lab-header' }, [
     el('div', {}, [
-      el('span', { class: 'lab-badge', text: 'LAB 1 · TUTORIAL Q1' }),
+      el('span', { class: 'lab-badge', text: 'Lab 1: Tutorial Q1' }),
       el('h3', { class: 'lab-title', text: 'InfiniBand Packet Framing & Goodput' })
     ]),
     el('div', { class: 'lab-actions' }, [
@@ -582,7 +584,7 @@ function mountLab2LatencyBudget(container) {
 
   const header = el('div', { class: 'lab-header' }, [
     el('div', {}, [
-      el('span', { class: 'lab-badge', text: 'LAB 2 · TUTORIAL Q2' }),
+      el('span', { class: 'lab-badge', text: 'Lab 2: Tutorial Q2' }),
       el('h3', { class: 'lab-title', text: 'Intra-Rack Transfer Latency Budget' })
     ]),
     el('div', { class: 'lab-actions' }, [
@@ -781,7 +783,7 @@ function mountLab3FatTreeExplorer(container) {
       svg.appendChild(svgEl('line', { x1: t.x + 24, y1: t.y + 32, x2: t.x + 24, y2: 222, stroke: rackActiveA ? 'var(--accent)' : 'var(--border-strong)', 'stroke-width': rackActiveA ? 3 : 1.5 }));
       svg.appendChild(svgEl('line', { x1: t.x + 60, y1: t.y + 32, x2: t.x + 60, y2: 222, stroke: rackActiveB ? 'var(--accent)' : 'var(--border-strong)', 'stroke-width': rackActiveB ? 3 : 1.5 }));
       svg.appendChild(svgEl('rect', { x: t.x - 10, y: 222, width: 104, height: 34, rx: 6, fill: rackActiveA || rackActiveB ? 'var(--surface-tint)' : 'var(--surface-alt)', stroke: rackActiveA || rackActiveB ? 'var(--accent)' : 'var(--border)' }));
-      svg.appendChild(svgEl('text', { x: t.x + 42, y: 243, 'text-anchor': 'middle', fill: 'var(--ink)', 'font-size': 11, 'font-weight': 650, text: '≤48 Blade Servers' }));
+      svg.appendChild(svgEl('text', { x: t.x + 42, y: 243, 'text-anchor': 'middle', fill: 'var(--ink)', 'font-size': 11, 'font-weight': 600, text: '≤48 Blade Servers' }));
     });
 
     svgHost.appendChild(svg);
@@ -824,7 +826,7 @@ function mountLab3FatTreeExplorer(container) {
 
   const header = el('div', { class: 'lab-header' }, [
     el('div', {}, [
-      el('span', { class: 'lab-badge', text: 'LAB 3 · WEEK 1 ARCHITECTURE' }),
+      el('span', { class: 'lab-badge', text: 'Lab 3: Week 1 Architecture' }),
       el('h3', { class: 'lab-title', text: '2/3-Tier Fat-Tree & Traffic Locality Explorer' })
     ])
   ]);
@@ -903,7 +905,7 @@ export const week1 = {
 
   tutorials: [
     {
-      code: 'TUTORIAL W1–W3 · Q1',
+      code: 'Tutorial W1–W3: Q1',
       title: 'InfiniBand 10 Gb/s HCA Maximum Goodput (Same vs. Cross-Subnet)',
       prompt: 'What is the highest achievable goodput of an InfiniBand host channel adapter operating at 10 Gb/s and communicating information within the same subnet? Is the goodput the same when sending information across multiple subnets?',
       steps: [
@@ -918,7 +920,7 @@ export const week1 = {
       trapWarning: 'Common mistake: multiplying 4096/4122 by 10 Gb/s instead of 8 Gb/s (forgetting 8b/10b), or omitting the 6 B of CRCs (ICRC 4 B + VCRC 2 B).'
     },
     {
-      code: 'TUTORIAL W1–W3 · Q2',
+      code: 'Tutorial W1–W3: Q2',
       title: 'Minimum Time to Transfer 10 KB Between Two Servers in Same Rack',
       prompt: 'What is the minimum time required to transfer 10 KB of data between two servers in the same rack via a single ToR Ethernet switch, using 3 m optical fiber links and 64-bit NICs operating at 156.25 MHz?',
       steps: [
