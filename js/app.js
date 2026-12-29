@@ -19,6 +19,7 @@ import {
   createTutorialRevealCard,
   showToast
 } from './ui.js';
+import { renderMockWorkbench } from './mock-view.js';
 
 let appState = loadState();
 let reviewFilter = 'due'; // synced to URL hash: #review?filter=...
@@ -139,10 +140,16 @@ function renderTopNav(activeRoute) {
     else rev.removeAttribute('aria-current');
   }
 
-  // Contextual chrome: Print Sheet applies to Week Sheets, not single flashcards (SUB-06)
+  const mockNav = document.getElementById('nav-mock');
+  if (mockNav) {
+    if (activeRoute === 'mock') mockNav.setAttribute('aria-current', 'page');
+    else mockNav.removeAttribute('aria-current');
+  }
+
+  // Contextual chrome: Print Sheet applies to Week Sheets only (SUB-06)
   const printBtn = document.getElementById('btn-print-sheet');
   if (printBtn) {
-    printBtn.hidden = activeRoute === 'review';
+    printBtn.hidden = activeRoute === 'review' || activeRoute === 'mock';
   }
 }
 
@@ -649,6 +656,7 @@ function handleImportFile(file) {
 function parseHash() {
   const raw = (window.location.hash || '#w1').replace(/^#/, '').trim();
   const [base, query = ''] = raw.split('?');
+  if (base === 'mock') return { view: 'mock' };
   if (base === 'review') {
     const params = new URLSearchParams(query);
     const f = params.get('filter') || 'due';
@@ -662,9 +670,13 @@ function parseHash() {
 function route() {
   const parsed = parseHash();
   renderTopNav(parsed.view);
+  const main = document.getElementById('main-content');
+  main?.classList.toggle('is-wide', parsed.view === 'mock');
 
   try {
-    if (parsed.view === 'review') {
+    if (parsed.view === 'mock') {
+      renderMockWorkbench(main);
+    } else if (parsed.view === 'review') {
       const filterChanged = reviewFilter !== parsed.filter;
       reviewFilter = parsed.filter;
       if (filterChanged) reviewReveal = false;
@@ -674,7 +686,6 @@ function route() {
       renderWeekSheet(parsed.view);
     }
   } catch (err) {
-    const main = document.getElementById('main-content');
     clearNode(main);
     main.appendChild(
       el('section', { class: 'surface-card' }, [

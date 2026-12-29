@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self';" />
-  <meta name="description" content="Interactive visual concept labs, verified tutorial calculations, and offline spaced-repetition review deck for UCL ELEC0137 Cloud, Data Centres and Edge Computing." />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com; object-src 'none'; base-uri 'self';" />
+  <meta name="description" content="Interactive visual concept labs, verified tutorial calculations, Apple Pencil Pro mock exercises, and offline spaced-repetition review deck for UCL ELEC0137 Cloud, Data Centres and Edge Computing." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="ELEC0137" />
@@ -26,12 +26,13 @@
         <span id="exam-countdown" class="meta-pill" aria-live="polite"></span>
       </div>
 
-      <nav class="primary-nav" aria-label="Course weeks and review deck">
+      <nav class="primary-nav" aria-label="Course weeks, review deck, and mock lab">
         <div id="week-nav-pills" class="pill-group"></div>
         <a href="#review" id="nav-review" class="nav-pill nav-pill-review">
           <span>Review</span>
           <span id="due-badge" class="due-badge" hidden>0</span>
         </a>
+        <a href="#mock" id="nav-mock" class="nav-pill">Mock Lab</a>
       </nav>
 
       <div class="utility-actions">

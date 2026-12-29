@@ -1301,6 +1301,286 @@ input[type="range"] {
   }
 }
 
+/* ---------- Apple Pencil Pro Mock Lab (#mock) ---------- */
+.main-shell.is-wide {
+  max-width: 1200px;
+}
+
+.mock-header {
+  margin-bottom: var(--sp-4);
+  padding-bottom: var(--sp-4);
+}
+
+.mock-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
+}
+
+.mock-mode-seg {
+  max-width: 340px;
+}
+
+.mock-mode-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.mock-timer-val {
+  font-weight: 600;
+}
+
+.mock-topic-strip {
+  margin-bottom: var(--sp-4);
+}
+
+.mock-key-panel {
+  margin-bottom: var(--sp-4);
+}
+
+.mock-key-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+.mock-key-row .scribble-input {
+  flex: 1 1 280px;
+}
+
+.mock-score-banner {
+  border-left: 3px solid var(--accent);
+  background: var(--surface-tint);
+  margin-bottom: var(--sp-4);
+}
+
+.mock-score-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+/* iPad Landscape & Desktop Split-Pane (Prompt+Scribble Left | Pencil Scratchpad Right) */
+.mock-split-workspace {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--sp-5);
+  align-items: start;
+}
+
+@media (min-width: 960px) {
+  .mock-split-workspace {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  }
+  .mock-canvas-col {
+    position: sticky;
+    top: 4.5rem;
+  }
+}
+
+.mock-question-card {
+  margin-bottom: 0;
+}
+
+.mock-prompt {
+  margin: var(--sp-3) 0 var(--sp-4);
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+
+.checkpoints-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
+}
+
+.checkpoint-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.checkpoint-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--sp-2);
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.checkpoint-marks {
+  font-size: 0.75rem;
+  color: var(--ink-subtle);
+}
+
+/* >= 16px font-size prevents iOS Safari auto-zoom on Scribble/tap (MOB-08) */
+.scribble-input {
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: var(--sp-2) var(--sp-3);
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.scribble-input.is-correct {
+  border-color: var(--success);
+  background: var(--surface-success);
+}
+
+.scribble-input.is-close {
+  border-color: var(--amber);
+  background: var(--surface-amber);
+}
+
+.scribble-input.is-incorrect,
+.scribble-input.is-blank {
+  border-color: var(--crimson);
+  background: var(--surface-crimson);
+}
+
+.checkpoint-feedback {
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.checkpoint-feedback.is-correct { color: var(--success); }
+.checkpoint-feedback.is-close { color: var(--amber); }
+.checkpoint-feedback.is-incorrect,
+.checkpoint-feedback.is-blank { color: var(--crimson); }
+
+.mock-q-score {
+  padding: var(--sp-2) var(--sp-3);
+  margin-bottom: var(--sp-3);
+  background: var(--surface-alt);
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+
+.mock-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.mock-rubric-head {
+  margin-top: var(--sp-4);
+}
+
+.mock-exam-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-top: var(--sp-5);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--border);
+}
+
+/* Apple Pencil Pro Dot-Grid Scratchpad */
+.pencil-pad {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.pencil-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--border);
+}
+
+.pencil-tool-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
+.pencil-tool-btn {
+  min-height: var(--tap-min);
+  padding: var(--sp-1) var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: transform 150ms var(--ease-out);
+}
+.pencil-tool-btn:active {
+  transform: scale(0.97);
+}
+.pencil-tool-btn[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
+.pencil-tool-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.pencil-hint {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  font-size: 0.8125rem;
+  color: var(--ink-subtle);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.pencil-stage {
+  position: relative;
+  width: 100%;
+  height: 460px;
+}
+
+.pencil-stage.is-expanded {
+  height: 680px;
+}
+
+.pencil-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+@media (max-width: 640px) {
+  .pencil-stage {
+    height: 360px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
