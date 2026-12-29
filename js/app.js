@@ -19,7 +19,7 @@ import {
   createTutorialRevealCard,
   showToast
 } from './ui.js';
-import { renderMockWorkbench } from './mock-view.js';
+import { renderMockWorkbench, teardownMockWorkbench } from './mock-view.js';
 
 let appState = loadState();
 let reviewFilter = 'due'; // synced to URL hash: #review?filter=...
@@ -672,6 +672,7 @@ function route() {
   renderTopNav(parsed.view);
   const main = document.getElementById('main-content');
   main?.classList.toggle('is-wide', parsed.view === 'mock');
+  if (parsed.view !== 'mock') teardownMockWorkbench();
 
   try {
     if (parsed.view === 'mock') {

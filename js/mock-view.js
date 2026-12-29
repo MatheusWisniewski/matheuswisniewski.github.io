@@ -1,10 +1,10 @@
 /**
  * View 3 — Apple Pencil Pro Mock Exam & Scratchpad Workbench (#mock)
- * Supports:
- * - Unlimited Topic Mock Drills (10 seeded templates across W1–W7)
- * - Full 100-Mark Mock Exam Paper Mode (10 questions, optional 2h timer, Q1–Q10 navigator, full score summary)
- * - iPad Landscape Split-Pane (Prompt + Scribble Checkpoints | Apple Pencil Pro Dot-Grid Scratchpad)
- * - 100% offline deterministic Scribble grading + optional BYOK Gemini Vision handwriting check
+ * - Compact merged header + mode bar so iPad landscape puts the canvas immediately above the fold
+ * - Deadline-based exam timer (live DOM query, background-safe, auto-submits at 0, route teardown)
+ * - Persistent mock state under dedicated localStorage key (elec0137.mock.v1)
+ * - Frozen readonly inputs + score snapshot on submit, inline blank-question submit guard
+ * - Focus preservation on Check/Reveal/Q-nav and async route guard on AI check
  */
 
 import { el, clearNode, createWorkingPanel, showToast } from './ui.js';
@@ -12,25 +12,82 @@ import { MOCK_TEMPLATES, buildFullMockPaper, gradeCheckpoint } from './mocks.js'
 import { createPencilCanvas } from './pencil-canvas.js';
 import { getSavedGeminiKey, setSavedGeminiKey, assessHandwritingWithGemini } from './ai-grader.js';
 
+const MOCK_STORAGE_KEY = 'elec0137.mock.v1';
+
+function loadMockPersisted() {
+  try {
+    const raw = localStorage.getItem(MOCK_STORAGE_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    if (!p || typeof p !== 'object') return null;
+    return p;
+  } catch {
+    return null;
+  }
+}
+
+const persisted = loadMockPersisted();
+const initialExamSeed = Number.isInteger(persisted?.examSeed) ? persisted.examSeed : 4017;
+
 const mockState = {
-  mode: 'drill', // 'drill' | 'exam'
-  drillTemplateId: MOCK_TEMPLATES[0].id,
-  drillSeed: 2027,
-  examSeed: 4017,
-  examPaper: buildFullMockPaper(4017),
-  examIndex: 0,
-  examSubmitted: false,
-  timerRunning: false,
-  timerSecondsLeft: 120 * 60,
+  mode: persisted?.mode === 'exam' ? 'exam' : 'drill',
+  drillTemplateId: MOCK_TEMPLATES.some((t) => t.id === persisted?.drillTemplateId)
+    ? persisted.drillTemplateId
+    : MOCK_TEMPLATES[0].id,
+  drillSeed: Number.isInteger(persisted?.drillSeed) ? persisted.drillSeed : 2027,
+  examSeed: initialExamSeed,
+  examPaper: buildFullMockPaper(initialExamSeed),
+  examIndex: Number.isInteger(persisted?.examIndex) ? Math.max(0, Math.min(MOCK_TEMPLATES.length - 1, persisted.examIndex)) : 0,
+  examSubmitted: Boolean(persisted?.examSubmitted),
+  examFinalScore: persisted?.examFinalScore || null,
+  examDeadlineMs: Number.isFinite(persisted?.examDeadlineMs) ? persisted.examDeadlineMs : null,
+  timerSecondsLeft: Number.isFinite(persisted?.timerSecondsLeft) ? Math.max(0, persisted.timerSecondsLeft) : 120 * 60,
   showKeyPanel: false,
-  // Per-question user answers & grading results keyed by `${q.id}:${seed}`
-  answers: new Map(),
-  checked: new Map(),
-  revealed: new Map(),
+  confirmSubmitPending: false,
+  answers: new Map(Object.entries(persisted?.answers || {})),
+  checked: new Map(Object.entries(persisted?.checked || {})),
+  revealed: new Map(Object.entries(persisted?.revealed || {})),
   aiResults: new Map()
 };
 
 let timerHandle = null;
+let activePencilPad = null;
+let lastScrolledTopicKey = null;
+let saveDebounceId = null;
+
+function persistMockStateNow() {
+  try {
+    const payload = {
+      mode: mockState.mode,
+      drillTemplateId: mockState.drillTemplateId,
+      drillSeed: mockState.drillSeed,
+      examSeed: mockState.examSeed,
+      examIndex: mockState.examIndex,
+      examSubmitted: mockState.examSubmitted,
+      examFinalScore: mockState.examFinalScore,
+      examDeadlineMs: mockState.examDeadlineMs,
+      timerSecondsLeft: getRemainingSeconds(),
+      answers: Object.fromEntries(mockState.answers),
+      checked: Object.fromEntries(mockState.checked),
+      revealed: Object.fromEntries(mockState.revealed)
+    };
+    localStorage.setItem(MOCK_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+function schedulePersistMockState() {
+  if (saveDebounceId) clearTimeout(saveDebounceId);
+  saveDebounceId = setTimeout(persistMockStateNow, 300);
+}
+
+function getRemainingSeconds() {
+  if (mockState.examDeadlineMs) {
+    return Math.max(0, Math.ceil((mockState.examDeadlineMs - Date.now()) / 1000));
+  }
+  return Math.max(0, Math.round(mockState.timerSecondsLeft));
+}
 
 function formatTimer(sec) {
   const s = Math.max(0, sec);
@@ -45,23 +102,38 @@ function stopExamTimer() {
     clearInterval(timerHandle);
     timerHandle = null;
   }
-  mockState.timerRunning = false;
+  if (mockState.examDeadlineMs) {
+    mockState.timerSecondsLeft = getRemainingSeconds();
+    mockState.examDeadlineMs = null;
+  }
 }
 
-function toggleExamTimer(timerEl) {
-  if (mockState.timerRunning) {
-    stopExamTimer();
-  } else {
-    mockState.timerRunning = true;
-    timerHandle = setInterval(() => {
-      mockState.timerSecondsLeft = Math.max(0, mockState.timerSecondsLeft - 1);
-      if (timerEl) timerEl.textContent = formatTimer(mockState.timerSecondsLeft);
-      if (mockState.timerSecondsLeft === 0) {
-        stopExamTimer();
-        showToast('2-hour mock exam timer finished!', { persist: true });
-      }
-    }, 1000);
+function ensureExamTimerLoop(main) {
+  if (!mockState.examDeadlineMs || mockState.examSubmitted) return;
+  if (timerHandle) return;
+  timerHandle = setInterval(() => {
+    const rem = getRemainingSeconds();
+    mockState.timerSecondsLeft = rem;
+    // Always query the live DOM node so re-renders never detach timer updates ([S1])
+    const liveEl = document.querySelector('.mock-timer-val');
+    if (liveEl) liveEl.textContent = formatTimer(rem);
+    if (rem <= 0) {
+      stopExamTimer();
+      submitFullExamPaper(main, true);
+    }
+  }, 500);
+}
+
+export function teardownMockWorkbench() {
+  if (timerHandle) {
+    clearInterval(timerHandle);
+    timerHandle = null;
   }
+  if (activePencilPad) {
+    activePencilPad.destroy();
+    activePencilPad = null;
+  }
+  persistMockStateNow();
 }
 
 function getActiveQuestion() {
@@ -85,66 +157,115 @@ function computeQuestionScore(q, key) {
   return { details, earned, max };
 }
 
-export function renderMockWorkbench(main) {
+function submitFullExamPaper(main, autoTriggered = false) {
+  stopExamTimer();
+  let totalEarned = 0;
+  let totalMax = 0;
+  mockState.examPaper.questions.forEach((eq) => {
+    const sc = computeQuestionScore(eq, `exam:${mockState.examSeed}:${eq.id}`);
+    totalEarned += sc.earned;
+    totalMax += sc.max;
+  });
+  // Freeze score snapshot at submit time ([S10])
+  mockState.examFinalScore = {
+    earned: totalEarned,
+    max: totalMax,
+    pct: totalMax ? Math.round((totalEarned / totalMax) * 100) : 0
+  };
+  mockState.examSubmitted = true;
+  mockState.confirmSubmitPending = false;
+  persistMockStateNow();
+  if (autoTriggered) {
+    showToast('2-hour exam timer ended — paper auto-submitted.', { persist: true });
+  }
+  if (window.location.hash.startsWith('#mock')) {
+    renderMockWorkbench(main, 'score');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+
+export function renderMockWorkbench(main, focusTarget = null) {
+  if (activePencilPad) {
+    activePencilPad.destroy();
+    activePencilPad = null;
+  }
   clearNode(main);
-  document.title = 'Apple Pencil Mock Lab — ELEC0137';
+  document.title = 'Mock Lab — ELEC0137';
+
+  // Resume live timer loop if returning to #mock with an active deadline
+  if (mockState.mode === 'exam' && mockState.examDeadlineMs && !mockState.examSubmitted) {
+    if (getRemainingSeconds() <= 0) {
+      submitFullExamPaper(main, true);
+      return;
+    }
+    ensureExamTimerLoop(main);
+  }
 
   const { q, key } = getActiveQuestion();
   const savedAnswers = mockState.answers.get(key) || {};
-  const isChecked = Boolean(mockState.checked.get(key) || (mockState.mode === 'exam' && mockState.examSubmitted));
+  const isExamFrozen = mockState.mode === 'exam' && mockState.examSubmitted;
+  const isChecked = Boolean(mockState.checked.get(key) || isExamFrozen);
   const isRevealed = Boolean(mockState.revealed.get(key) || isChecked);
   const aiResult = mockState.aiResults.get(key) || null;
-
-  // Header
-  const header = el('header', { class: 'week-header mock-header' }, [
-    el('p', { class: 'week-kicker', text: 'Apple Pencil Pro · Offline Scribble + Optional AI Handwriting Check' }),
-    el('h1', { class: 'week-title', text: 'Mock Exam & Pencil Scratchpad' }),
-    el('p', { class: 'week-subtitle', text: 'Work out derivations on the dot-grid canvas with Apple Pencil Pro, write your answers into the Scribble boxes for instant offline marking, or tap AI Check on Wi-Fi.' })
-  ]);
-  main.appendChild(header);
-
-  // Mode & Utility Toolbar
-  const timerReadout = el('span', { class: 'mono mock-timer-val', text: formatTimer(mockState.timerSecondsLeft) });
   const keySaved = Boolean(getSavedGeminiKey());
+  const isTimerRunning = Boolean(mockState.examDeadlineMs);
 
-  const modeBar = el('div', { class: 'mock-mode-bar' }, [
-    el('div', { class: 'segmented mock-mode-seg', role: 'group', 'aria-label': 'Mock mode' }, [
-      el('button', {
-        type: 'button',
-        class: 'seg-btn',
-        'aria-pressed': String(mockState.mode === 'drill'),
-        text: 'Topic Drills',
-        onClick: () => {
-          stopExamTimer();
-          mockState.mode = 'drill';
-          renderMockWorkbench(main);
-        }
-      }),
-      el('button', {
-        type: 'button',
-        class: 'seg-btn',
-        'aria-pressed': String(mockState.mode === 'exam'),
-        text: `Full Mock (${mockState.examPaper.totalMarks}m)`,
-        onClick: () => {
-          mockState.mode = 'exam';
-          renderMockWorkbench(main);
-        }
-      })
+  // Compact merged Header + Mode Bar ([P3], [P4]) — puts Apple Pencil canvas right above the fold
+  const timerReadout = el('span', { class: 'mono mock-timer-val', text: formatTimer(getRemainingSeconds()) });
+  const topBar = el('header', { class: 'mock-compact-header' }, [
+    el('div', { class: 'mock-title-group' }, [
+      el('h1', { class: 'mock-compact-title', text: 'Mock Lab' }),
+      el('div', { class: 'segmented mock-mode-seg', role: 'group', 'aria-label': 'Mock mode' }, [
+        el('button', {
+          type: 'button',
+          class: 'seg-btn',
+          'aria-pressed': String(mockState.mode === 'drill'),
+          text: 'Topic Drills',
+          onClick: () => {
+            stopExamTimer();
+            mockState.mode = 'drill';
+            mockState.confirmSubmitPending = false;
+            persistMockStateNow();
+            renderMockWorkbench(main);
+          }
+        }),
+        el('button', {
+          type: 'button',
+          class: 'seg-btn',
+          'aria-pressed': String(mockState.mode === 'exam'),
+          text: `Full Mock (${mockState.examPaper.totalMarks}m)`,
+          onClick: () => {
+            mockState.mode = 'exam';
+            persistMockStateNow();
+            renderMockWorkbench(main);
+          }
+        })
+      ])
     ]),
     el('div', { class: 'mock-mode-actions' }, [
-      mockState.mode === 'exam'
-        ? el('button', {
-            type: 'button',
-            class: 'btn',
-            onClick: () => {
-              toggleExamTimer(timerReadout);
-              renderMockWorkbench(main);
-            }
-          }, [el('span', { text: mockState.timerRunning ? 'Pause ' : 'Start ' }), timerReadout])
+      mockState.mode === 'exam' && !mockState.examSubmitted
+        ? el(
+            'button',
+            {
+              type: 'button',
+              class: 'btn',
+              onClick: () => {
+                if (isTimerRunning) {
+                  stopExamTimer();
+                } else {
+                  mockState.examDeadlineMs = Date.now() + getRemainingSeconds() * 1000;
+                  ensureExamTimerLoop(main);
+                }
+                persistMockStateNow();
+                renderMockWorkbench(main);
+              }
+            },
+            [el('span', { text: isTimerRunning ? 'Pause ' : 'Start ' }), timerReadout]
+          )
         : null,
       el('button', {
         type: 'button',
-        class: 'btn',
+        class: 'text-btn',
         text: mockState.mode === 'exam' ? `New Paper (#${mockState.examSeed})` : `New Numbers (#${mockState.drillSeed})`,
         onClick: () => {
           const nextSeed = Math.floor(Math.random() * 8999) + 1000;
@@ -154,18 +275,21 @@ export function renderMockWorkbench(main) {
             mockState.examPaper = buildFullMockPaper(nextSeed);
             mockState.examIndex = 0;
             mockState.examSubmitted = false;
+            mockState.examFinalScore = null;
+            mockState.confirmSubmitPending = false;
             mockState.timerSecondsLeft = 120 * 60;
           } else {
             mockState.drillSeed = nextSeed;
           }
+          persistMockStateNow();
           renderMockWorkbench(main);
         }
       }),
       el('button', {
         type: 'button',
-        class: 'btn',
+        class: 'text-btn',
         'aria-expanded': String(mockState.showKeyPanel),
-        text: keySaved ? 'AI Key ✓' : 'AI Key (Optional)',
+        text: keySaved ? 'AI Key ✓' : 'AI Key',
         onClick: () => {
           mockState.showKeyPanel = !mockState.showKeyPanel;
           renderMockWorkbench(main);
@@ -173,28 +297,21 @@ export function renderMockWorkbench(main) {
       })
     ])
   ]);
-  main.appendChild(modeBar);
+  main.appendChild(topBar);
 
-  // Optional BYOK Gemini API Key Disclosure Panel (never a stacked modal)
+  // Optional BYOK Gemini API Key Panel with proper <label for> ([P4])
   if (mockState.showKeyPanel) {
     const keyInput = el('input', {
+      id: 'gemini-api-key-input',
       type: 'password',
       class: 'scribble-input',
-      placeholder: 'Paste your Gemini API key (stored only on this iPad)',
+      placeholder: 'AIza… (stored only on this device)',
       value: getSavedGeminiKey(),
       autocomplete: 'off'
     });
     main.appendChild(
       el('section', { class: 'surface-card mock-key-panel' }, [
-        el('div', { class: 'lab-header' }, [
-          el('div', {}, [
-            el('h2', { class: 'reveal-heading', text: 'Optional AI Handwriting Grader (BYOK Gemini)' }),
-            el('p', {
-              class: 'section-lead',
-              text: 'Saved only in this browser\'s localStorage (never exported or sent anywhere except Google Gemini when you tap "Assess Handwriting"). Leave blank to stay 100% offline.'
-            })
-          ])
-        ]),
+        el('label', { class: 'checkpoint-label', for: 'gemini-api-key-input', text: 'Optional Gemini API Key (BYOK — sent only to Google Gemini via x-goog-api-key header)' }),
         el('div', { class: 'mock-key-row' }, [
           keyInput,
           el('button', {
@@ -211,8 +328,8 @@ export function renderMockWorkbench(main) {
           keySaved
             ? el('button', {
                 type: 'button',
-                class: 'btn',
-                text: 'Remove Key',
+                class: 'text-btn',
+                text: 'Remove',
                 onClick: () => {
                   setSavedGeminiKey('');
                   mockState.showKeyPanel = false;
@@ -226,78 +343,93 @@ export function renderMockWorkbench(main) {
     );
   }
 
-  // Question Selector Strip (Topic tabs in Drill mode, Q1..Q10 pills in Full Mock Exam mode)
-  if (mockState.mode === 'drill') {
-    const strip = el(
-      'div',
-      { class: 'filter-pills mock-topic-strip', role: 'group', 'aria-label': 'Choose mock exercise topic' },
-      MOCK_TEMPLATES.map((tpl) =>
-        el('button', {
-          type: 'button',
-          class: 'filter-tab',
-          'aria-pressed': String(tpl.id === mockState.drillTemplateId),
-          text: tpl.shortLabel,
-          onClick: () => {
+  // Question / Topic Selector Strip (scrolls active tab only when selection changes [S9])
+  const stripItems =
+    mockState.mode === 'drill'
+      ? MOCK_TEMPLATES.map((tpl) => ({
+          id: tpl.id,
+          active: tpl.id === mockState.drillTemplateId,
+          label: tpl.shortLabel,
+          onSelect: () => {
             mockState.drillTemplateId = tpl.id;
+            persistMockStateNow();
             renderMockWorkbench(main);
           }
-        })
-      )
-    );
-    main.appendChild(strip);
-    strip.querySelector('.filter-tab[aria-pressed="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
-  } else {
-    const qPills = el(
-      'div',
-      { class: 'filter-pills mock-topic-strip', role: 'group', 'aria-label': 'Mock exam questions' },
-      mockState.examPaper.questions.map((eq, idx) => {
-        const eqKey = `exam:${mockState.examSeed}:${eq.id}`;
-        const hasAns = Object.values(mockState.answers.get(eqKey) || {}).some((v) => String(v).trim().length > 0);
-        return el('button', {
-          type: 'button',
-          class: `filter-tab ${hasAns ? 'is-answered' : ''}`.trim(),
-          'aria-pressed': String(idx === mockState.examIndex),
-          text: `Q${idx + 1} (${eq.marks}m)${hasAns ? ' ✓' : ''}`,
-          onClick: () => {
-            mockState.examIndex = idx;
-            renderMockWorkbench(main);
-          }
+        }))
+      : mockState.examPaper.questions.map((eq, idx) => {
+          const eqKey = `exam:${mockState.examSeed}:${eq.id}`;
+          const hasAns = Object.values(mockState.answers.get(eqKey) || {}).some((v) => String(v).trim().length > 0);
+          return {
+            id: eqKey,
+            active: idx === mockState.examIndex,
+            label: `Q${idx + 1} (${eq.marks}m)${hasAns ? ' ✓' : ''}`,
+            onSelect: () => {
+              mockState.examIndex = idx;
+              mockState.confirmSubmitPending = false;
+              persistMockStateNow();
+              renderMockWorkbench(main);
+            }
+          };
         });
-      })
-    );
-    main.appendChild(qPills);
 
-    if (mockState.examSubmitted) {
-      let totalEarned = 0;
-      let totalMax = 0;
-      mockState.examPaper.questions.forEach((eq) => {
-        const sc = computeQuestionScore(eq, `exam:${mockState.examSeed}:${eq.id}`);
-        totalEarned += sc.earned;
-        totalMax += sc.max;
-      });
-      const pct = totalMax ? Math.round((totalEarned / totalMax) * 100) : 0;
-      main.appendChild(
-        el('section', { class: 'surface-card mock-score-banner' }, [
-          el('div', { class: 'mock-score-row' }, [
-            el('div', {}, [
-              el('span', { class: 'lab-badge', text: `Full Mock Paper #${mockState.examSeed} Marked` }),
-              el('h2', { class: 'lab-title', text: `Score: ${totalEarned} / ${totalMax} marks (${pct}%)` })
-            ]),
-            el('span', {
-              class: 'meta-stat',
-              text: pct >= 70 ? 'First-Class Band (70%+)' : pct >= 60 ? '2:1 Band (60–69%)' : 'Review worked steps below'
-            })
-          ])
-        ])
-      );
-    }
+  const stripButtons = stripItems.map((item, idx) =>
+    el('button', {
+      type: 'button',
+      class: 'filter-tab',
+      'aria-pressed': String(item.active),
+      tabindex: item.active ? '0' : '-1',
+      text: item.label,
+      onClick: item.onSelect,
+      onKeydown: (e) => {
+        let next = null;
+        if (e.key === 'ArrowRight') next = (idx + 1) % stripItems.length;
+        else if (e.key === 'ArrowLeft') next = (idx - 1 + stripItems.length) % stripItems.length;
+        if (next !== null) {
+          e.preventDefault();
+          stripItems[next].onSelect();
+        }
+      }
+    })
+  );
+
+  const strip = el(
+    'div',
+    { class: 'filter-pills mock-topic-strip', role: 'group', 'aria-label': mockState.mode === 'drill' ? 'Choose mock topic' : 'Exam questions' },
+    stripButtons
+  );
+  main.appendChild(strip);
+
+  const activeStripKey = `${mockState.mode}:${mockState.mode === 'drill' ? mockState.drillTemplateId : mockState.examIndex}`;
+  if (activeStripKey !== lastScrolledTopicKey) {
+    lastScrolledTopicKey = activeStripKey;
+    strip.querySelector('.filter-tab[aria-pressed="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   }
 
-  // Split-Pane iPad Workspace: Left = Prompt + Scribble Checkpoints + Solutions; Right = Apple Pencil Pro Scratchpad
+  // Frozen Full Mock Exam Score Banner ([S10])
+  if (mockState.mode === 'exam' && mockState.examSubmitted && mockState.examFinalScore) {
+    const { earned, max, pct } = mockState.examFinalScore;
+    main.appendChild(
+      el('section', { class: 'surface-card mock-score-banner', id: 'mock-score-status', tabindex: '-1', role: 'status' }, [
+        el('div', { class: 'mock-score-row' }, [
+          el('div', {}, [
+            el('span', { class: 'lab-badge', text: `Full Mock Paper #${mockState.examSeed} Marked` }),
+            el('h2', { class: 'lab-title', text: `Final Score: ${earned} / ${max} marks (${pct}%)` })
+          ]),
+          el('span', {
+            class: 'meta-stat',
+            text: pct >= 70 ? 'First-Class Band (70%+)' : pct >= 60 ? '2:1 Band (60–69%)' : 'Review worked steps below'
+          })
+        ])
+      ])
+    );
+  }
+
+  // Split-Pane iPad Workspace
   const pencilPad = createPencilCanvas({
     sessionKey: key,
     hintText: q.diagramHint || 'Use Apple Pencil Pro to sketch diagrams and work out algebra.'
   });
+  activePencilPad = pencilPad;
 
   const scoreInfo = isChecked ? computeQuestionScore(q, key) : null;
 
@@ -312,12 +444,15 @@ export function renderMockWorkbench(main) {
       class: `scribble-input ${detail ? `is-${detail.status}` : ''}`.trim(),
       placeholder: cp.placeholder || 'Write with Apple Pencil (Scribble) or type…',
       value: currentVal,
+      readonly: isExamFrozen,
       autocomplete: 'off',
       autocorrect: 'off',
       spellcheck: 'false',
       onInput: (e) => {
+        if (isExamFrozen) return;
         const nextMap = { ...(mockState.answers.get(key) || {}), [cp.key]: e.target.value };
         mockState.answers.set(key, nextMap);
+        schedulePersistMockState();
       }
     });
 
@@ -343,6 +478,7 @@ export function renderMockWorkbench(main) {
 
   const aiBtn = el('button', {
     type: 'button',
+    id: 'btn-ai-assess',
     class: 'btn',
     text: 'Assess Handwriting (AI)',
     onClick: async () => {
@@ -358,82 +494,81 @@ export function renderMockWorkbench(main) {
       }
       aiBtn.disabled = true;
       aiBtn.textContent = 'Reading handwriting…';
+      const requestKey = key;
       const png = pencilPad.toPngDataUrl();
       const res = await assessHandwritingWithGemini({
         pngDataUrl: png,
         question: q,
-        userTypedAnswers: mockState.answers.get(key) || {}
+        userTypedAnswers: mockState.answers.get(requestKey) || {}
       });
+      // Route & question guard ([S4]): never clobber another view if user navigated away mid-request
+      const stillOnMock = window.location.hash.startsWith('#mock');
+      const stillSameKey = getActiveQuestion().key === requestKey;
       if (!res.ok) {
-        aiBtn.disabled = false;
-        aiBtn.textContent = 'Assess Handwriting (AI)';
+        if (stillOnMock && stillSameKey) {
+          aiBtn.disabled = false;
+          aiBtn.textContent = 'Assess Handwriting (AI)';
+        }
         showToast(res.error, { persist: true });
         return;
       }
-      mockState.aiResults.set(key, res.result);
-      mockState.revealed.set(key, true);
-      renderMockWorkbench(main);
+      mockState.aiResults.set(requestKey, res.result);
+      mockState.revealed.set(requestKey, true);
+      persistMockStateNow();
+      if (stillOnMock && stillSameKey) {
+        renderMockWorkbench(main, 'ai');
+      }
     }
   });
 
   const actionRow = el('div', { class: 'mock-actions' }, [
     el('button', {
       type: 'button',
+      id: 'btn-check-mock',
       class: 'btn btn-primary',
       text: isChecked ? 'Re-check Answers' : 'Check Answers (Offline)',
       onClick: () => {
         mockState.checked.set(key, true);
         mockState.revealed.set(key, true);
-        renderMockWorkbench(main);
+        persistMockStateNow();
+        renderMockWorkbench(main, 'score');
       }
     }),
     aiBtn,
     el('button', {
       type: 'button',
+      id: 'btn-toggle-solution',
       class: 'text-btn',
-      text: isRevealed ? 'Hide Solution' : 'Show Step-by-Step',
+      text: isRevealed ? 'Hide Solution' : 'Step-by-Step',
       onClick: () => {
         mockState.revealed.set(key, !isRevealed);
-        renderMockWorkbench(main);
+        persistMockStateNow();
+        renderMockWorkbench(main, 'solution');
       }
-    }),
-    mockState.mode === 'exam' && !mockState.examSubmitted
-      ? el('button', {
-          type: 'button',
-          class: 'btn',
-          text: 'Submit Full Mock Paper',
-          onClick: () => {
-            stopExamTimer();
-            mockState.examSubmitted = true;
-            renderMockWorkbench(main);
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }
-        })
-      : null
+    })
   ]);
 
   const leftCol = el('section', { class: 'surface-card mock-question-card' }, [
     el('div', { class: 'card-meta-row' }, [
-      el('span', { class: 'lab-badge', text: q.code }),
+      el('span', { class: 'lab-badge', text: q.code.replace(/\s*·\s*/g, ': ') }),
       el('span', { class: 'meta-stat', text: `${q.marks} marks` })
     ]),
     el('h2', { class: 'lab-title', text: q.title }),
     el('p', { class: 'mock-prompt', text: q.prompt }),
     el('div', { class: 'checkpoints-list' }, checkpointNodes),
     scoreInfo
-      ? el('div', { class: 'mock-q-score', role: 'status' }, [
+      ? el('div', { class: 'mock-q-score', id: 'mock-q-score', tabindex: '-1', role: 'status' }, [
           el('span', { class: 'mono', text: `Scribble Score: ${scoreInfo.earned} / ${scoreInfo.max} marks` })
         ])
       : null,
     actionRow
   ]);
 
-  // AI Handwriting Assessment Card (clearly provenance-labeled per [AIUX-01]/[AIUX-10])
   if (aiResult) {
     leftCol.appendChild(
-      el('div', { class: 'reveal-block ai-feedback-block' }, [
+      el('div', { class: 'reveal-block ai-feedback-block', id: 'mock-ai-result', tabindex: '-1' }, [
         el('div', { class: 'card-meta-row' }, [
-          el('span', { class: 'lab-badge', text: 'AI Handwriting Assessment (verify against worked steps below)' }),
+          el('span', { class: 'lab-badge', text: 'AI Estimate (verify against worked solution below)' }),
           el('span', { class: 'meta-stat', text: `Est. ${aiResult.estimatedMarks} / ${aiResult.maxMarks}m` })
         ]),
         el('p', { class: 'prose-block', text: aiResult.transcribedSummary }),
@@ -454,7 +589,6 @@ export function renderMockWorkbench(main) {
     );
   }
 
-  // Ground-Truth Step-by-Step Worked Solution + Marking Rubric
   if (isRevealed) {
     leftCol.appendChild(
       el('div', { class: 'reveal-block' }, [
@@ -469,32 +603,60 @@ export function renderMockWorkbench(main) {
     );
   }
 
-  // Full Mock Exam Next / Prev footer inside left column
+  // Full Mock Exam navigation + guarded Submit button ([P4])
   if (mockState.mode === 'exam') {
     const totalQ = mockState.examPaper.questions.length;
+    const unansweredCount = mockState.examPaper.questions.filter((eq) => {
+      const eqKey = `exam:${mockState.examSeed}:${eq.id}`;
+      return !Object.values(mockState.answers.get(eqKey) || {}).some((v) => String(v).trim().length > 0);
+    }).length;
+
     leftCol.appendChild(
       el('div', { class: 'mock-exam-nav' }, [
         el('button', {
           type: 'button',
           class: 'btn',
           disabled: mockState.examIndex === 0,
-          text: '← Previous Question',
+          text: '← Prev',
           onClick: () => {
             mockState.examIndex = Math.max(0, mockState.examIndex - 1);
+            mockState.confirmSubmitPending = false;
+            persistMockStateNow();
             renderMockWorkbench(main);
           }
         }),
-        el('span', { class: 'mono', text: `Question ${mockState.examIndex + 1} of ${totalQ}` }),
-        el('button', {
-          type: 'button',
-          class: 'btn',
-          disabled: mockState.examIndex >= totalQ - 1,
-          text: 'Next Question →',
-          onClick: () => {
-            mockState.examIndex = Math.min(totalQ - 1, mockState.examIndex + 1);
-            renderMockWorkbench(main);
-          }
-        })
+        el('span', { class: 'mono', text: `Q${mockState.examIndex + 1} / ${totalQ}` }),
+        el('div', { class: 'mock-mode-actions' }, [
+          el('button', {
+            type: 'button',
+            class: 'btn',
+            disabled: mockState.examIndex >= totalQ - 1,
+            text: 'Next →',
+            onClick: () => {
+              mockState.examIndex = Math.min(totalQ - 1, mockState.examIndex + 1);
+              mockState.confirmSubmitPending = false;
+              persistMockStateNow();
+              renderMockWorkbench(main);
+            }
+          }),
+          !mockState.examSubmitted
+            ? el('button', {
+                type: 'button',
+                class: mockState.confirmSubmitPending ? 'btn btn-primary' : 'btn',
+                text: mockState.confirmSubmitPending
+                  ? `Confirm Submit (${unansweredCount} blank)`
+                  : 'Submit Full Mock Paper',
+                onClick: () => {
+                  if (unansweredCount > 0 && !mockState.confirmSubmitPending) {
+                    mockState.confirmSubmitPending = true;
+                    renderMockWorkbench(main);
+                    return;
+                  }
+                  submitFullExamPaper(main, false);
+                }
+              })
+            : null
+        ])
       ])
     );
   }
@@ -503,6 +665,14 @@ export function renderMockWorkbench(main) {
     leftCol,
     el('aside', { class: 'mock-canvas-col', 'aria-label': 'Apple Pencil Pro scratchpad' }, [pencilPad.element])
   ]);
-
   main.appendChild(workspace);
+
+  // Restore focus cleanly after re-renders ([S11])
+  if (focusTarget === 'score') {
+    (document.getElementById('mock-score-status') || document.getElementById('mock-q-score'))?.focus({ preventScroll: true });
+  } else if (focusTarget === 'ai') {
+    document.getElementById('mock-ai-result')?.focus({ preventScroll: true });
+  } else if (focusTarget === 'solution') {
+    document.getElementById('btn-toggle-solution')?.focus({ preventScroll: true });
+  }
 }
