@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'elec0137-v14';
+const CACHE_VERSION = 'elec0137-v15';
 const NAV_TIMEOUT_MS = 2500;
 
 const PRECACHE_ASSETS = [
@@ -16,6 +16,7 @@ const PRECACHE_ASSETS = [
   './js/units.js',
   './js/ui.js',
   './js/mocks.js',
+  './js/pencil-math.js',
   './js/pencil-canvas.js',
   './js/ai-grader.js',
   './js/mock-view.js',

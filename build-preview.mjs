@@ -11,6 +11,7 @@ const order = [
   'js/storage.js',
   'js/ui.js',
   'js/mocks.js',
+  'js/pencil-math.js',
   'js/pencil-canvas.js',
   'js/ai-grader.js',
   'js/mock-view.js',

@@ -1,13 +1,24 @@
 /**
  * Apple Pencil Pro Interactive Engineering Scratchpad
- * - Rejects hand/palm touches by default (Pencil-only ON; pen + desktop mouse draw)
+ * - Low-latency desynchronized 2D canvas with offscreen committed-stroke caching & rAF batching
+ * - WebKit Safari 18.2+ getCoalescedEvents() + ephemeral getPredictedEvents() ink prediction
+ * - Pressure + altitudeAngle/azimuthAngle tilt-responsive pen & highlighter nibs
+ * - Apple Pencil Pro hover reticle preview (pointermove with buttons === 0)
+ * - Strict palm/hand rejection by default (pencilOnly ON + isPrimary + pointercancel discard)
  * - Optional Fullscreen iPad Pro canvas mode with a 1-tap Question Peek drawer
- * - 120Hz smooth vector ink with offscreen committed-stroke caching & rAF batching
- * - Single-row 44x44px SVG icon toolbar (Pen, Highlight, Eraser, 3 ink swatches, Undo, Redo, Clear, Palm lock, Question peek, Fullscreen)
  * - Live data-theme MutationObserver + bounded localStorage stroke persistence
  */
 
 import { el, svgEl, showToast } from './ui.js';
+import {
+  HALF_PI,
+  shouldAcceptPointerDown,
+  computeStrokeWidth,
+  eventToSamplePoint,
+  extractMoveSamples,
+  packStrokes,
+  unpackStrokes
+} from './pencil-math.js';
 
 const STROKE_STORAGE_KEY = 'elec0137.strokes.v1';
 const MAX_STORED_SESSIONS = 12;
@@ -22,16 +33,7 @@ function loadPersistedStrokes() {
     if (!parsed || typeof parsed !== 'object') return;
     for (const [k, list] of Object.entries(parsed)) {
       if (Array.isArray(list)) {
-        strokeStore.set(
-          k,
-          list.map((s) => ({
-            tool: s.t || 'pen',
-            color: s.c || 'ink',
-            points: Array.isArray(s.pts)
-              ? s.pts.map((pt) => ({ x: pt[0], y: pt[1], p: (pt[2] ?? 50) / 100 }))
-              : []
-          }))
-        );
+        strokeStore.set(k, unpackStrokes(list));
       }
     }
   } catch {
@@ -47,11 +49,7 @@ function persistStrokeStore() {
     }
     const serialized = {};
     for (const [k, list] of strokeStore.entries()) {
-      serialized[k] = list.map((s) => ({
-        t: s.tool,
-        c: s.color || 'ink',
-        pts: s.points.map((pt) => [Math.round(pt.x * 10) / 10, Math.round(pt.y * 10) / 10, Math.round((pt.p || 0.5) * 100)])
-      }));
+      serialized[k] = packStrokes(list);
     }
     localStorage.setItem(STROKE_STORAGE_KEY, JSON.stringify(serialized));
   } catch {
@@ -90,6 +88,8 @@ export function createPencilCanvas({
   let strokes = strokeStore.get(sessionKey) ? [...strokeStore.get(sessionKey)] : [];
   let redoStack = [];
   let activeStroke = null;
+  let predictedPoints = [];
+  let hoverState = null;
   let activePointerId = null;
   let activePointerType = null;
   let rafPending = false;
@@ -100,9 +100,11 @@ export function createPencilCanvas({
     class: 'pencil-canvas',
     'aria-label': 'Apple Pencil Pro handwriting and diagram scratchpad'
   });
-  const ctx = canvas.getContext('2d');
+  // desynchronized: true bypasses the DOM compositor queue on iPadOS Safari & Chromium for lower ink latency;
+  // alpha: false avoids blending overhead because we always blit an opaque warm-paper offscreen buffer.
+  const ctx = canvas.getContext('2d', { desynchronized: true, alpha: false }) || canvas.getContext('2d');
   const offscreen = document.createElement('canvas');
-  const offCtx = offscreen.getContext('2d');
+  const offCtx = offscreen.getContext('2d', { alpha: false }) || offscreen.getContext('2d');
 
   function getThemeColors() {
     const cs = getComputedStyle(document.documentElement);
@@ -135,25 +137,24 @@ export function createPencilCanvas({
     }
   }
 
-  function drawSingleStroke(targetCtx, s, colors) {
+  function drawSingleStroke(targetCtx, s, colors, alpha = 1) {
     if (!s.points || s.points.length === 0) return;
     targetCtx.save();
+    if (alpha < 1) targetCtx.globalAlpha = alpha;
     targetCtx.lineCap = 'round';
     targetCtx.lineJoin = 'round';
 
     if (s.tool === 'eraser') {
       targetCtx.strokeStyle = colors.paper;
-      targetCtx.lineWidth = 18;
     } else if (s.tool === 'highlight') {
       targetCtx.strokeStyle = colors.highlight;
-      targetCtx.lineWidth = 14;
     } else {
       targetCtx.strokeStyle = colors[s.color] || colors.ink;
     }
 
     if (s.points.length === 1) {
       const p = s.points[0];
-      const r = s.tool === 'pen' ? Math.max(1.2, (p.p || 0.5) * 2.2) : targetCtx.lineWidth / 2;
+      const r = Math.max(1.2, computeStrokeWidth({ tool: s.tool, pressure: p.p, altitudeAngle: p.a }) / 2);
       targetCtx.fillStyle = targetCtx.strokeStyle;
       targetCtx.beginPath();
       targetCtx.arc(p.x, p.y, r, 0, Math.PI * 2);
@@ -165,16 +166,37 @@ export function createPencilCanvas({
     for (let i = 1; i < s.points.length; i++) {
       const p0 = s.points[i - 1];
       const p1 = s.points[i];
-      if (s.tool === 'pen') {
-        const pressure = p1.p > 0 ? p1.p : 0.5;
-        targetCtx.lineWidth = 1.4 + pressure * 2.6;
-      }
+      targetCtx.lineWidth = computeStrokeWidth({ tool: s.tool, pressure: p1.p, altitudeAngle: p1.a });
       targetCtx.beginPath();
       targetCtx.moveTo(p0.x, p0.y);
       const midX = (p0.x + p1.x) / 2;
       const midY = (p0.y + p1.y) / 2;
       targetCtx.quadraticCurveTo(p0.x, p0.y, midX, midY);
       targetCtx.lineTo(p1.x, p1.y);
+      targetCtx.stroke();
+    }
+    targetCtx.restore();
+  }
+
+  function drawHoverReticle(targetCtx, h, colors) {
+    targetCtx.save();
+    const previewW = computeStrokeWidth({ tool, pressure: 0.5, altitudeAngle: h.a });
+    const radius = Math.max(3, previewW / 2 + 1.5);
+    targetCtx.strokeStyle = tool === 'eraser' ? colors.ink : tool === 'highlight' ? colors.amber : colors[inkColor] || colors.ink;
+    targetCtx.globalAlpha = tool === 'eraser' ? 0.55 : 0.72;
+    targetCtx.lineWidth = 1.25;
+    targetCtx.beginPath();
+    targetCtx.arc(h.x, h.y, radius, 0, Math.PI * 2);
+    targetCtx.stroke();
+
+    // Subtle tilt orientation indicator when Apple Pencil Pro is angled
+    const alt = typeof h.a === 'number' ? h.a : HALF_PI;
+    if (alt < HALF_PI - 0.15) {
+      const az = typeof h.z === 'number' ? h.z : 0;
+      const len = radius + 6;
+      targetCtx.beginPath();
+      targetCtx.moveTo(h.x + Math.cos(az) * radius, h.y + Math.sin(az) * radius);
+      targetCtx.lineTo(h.x + Math.cos(az) * len, h.y + Math.sin(az) * len);
       targetCtx.stroke();
     }
     targetCtx.restore();
@@ -210,9 +232,24 @@ export function createPencilCanvas({
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(offscreen, 0, 0);
-    if (activeStroke) {
+    if (activeStroke || hoverState) {
+      const colors = getThemeColors();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawSingleStroke(ctx, activeStroke, getThemeColors());
+      if (activeStroke) {
+        drawSingleStroke(ctx, activeStroke, colors);
+        // Ephemeral predicted ink: drawn on top of the active stroke to cut perceived latency, never committed
+        if (predictedPoints.length > 0 && activeStroke.points.length > 0) {
+          const anchor = activeStroke.points[activeStroke.points.length - 1];
+          drawSingleStroke(
+            ctx,
+            { tool: activeStroke.tool, color: activeStroke.color, points: [anchor, ...predictedPoints] },
+            colors,
+            0.78
+          );
+        }
+      } else if (hoverState) {
+        drawHoverReticle(ctx, hoverState, colors);
+      }
     }
   }
 
@@ -223,14 +260,6 @@ export function createPencilCanvas({
       rafPending = false;
       presentFrame();
     });
-  }
-
-  function getPointFromRect(e, rect) {
-    return {
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-      p: e.pointerType === 'pen' ? e.pressure : 0.5
-    };
   }
 
   // Prevent iPadOS Safari palm touches from triggering stray scroll/loupe while writing with Apple Pencil
@@ -245,39 +274,66 @@ export function createPencilCanvas({
   );
 
   canvas.addEventListener('pointerdown', (e) => {
-    // Strict palm/hand rejection by default: only Apple Pencil ('pen') or desktop mouse draws
-    if (pencilOnly && e.pointerType === 'touch') return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (activeStroke) return;
-    if (activePointerType === 'pen' && e.pointerType === 'touch') return;
+    const accept = shouldAcceptPointerDown({
+      pointerType: e.pointerType,
+      isPrimary: e.isPrimary,
+      button: e.button,
+      pencilOnly,
+      hasActiveStroke: Boolean(activeStroke),
+      activePointerType
+    });
+    if (!accept) return;
 
     e.preventDefault();
-    canvas.setPointerCapture?.(e.pointerId);
+    hoverState = null;
+    predictedPoints = [];
+    try {
+      canvas.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore InvalidStateError/NotFoundError on synthetic or interrupted pointers
+    }
     activePointerId = e.pointerId;
     activePointerType = e.pointerType;
     const rect = canvas.getBoundingClientRect();
     const effectiveTool = e.pointerType === 'pen' && e.button === 5 ? 'eraser' : tool;
-    activeStroke = { tool: effectiveTool, color: inkColor, points: [getPointFromRect(e, rect)] };
+    activeStroke = { tool: effectiveTool, color: inkColor, points: [eventToSamplePoint(e, rect)] };
     redoStack = [];
     schedulePresent();
   });
 
   canvas.addEventListener('pointermove', (e) => {
-    if (!activeStroke || e.pointerId !== activePointerId) return;
-    e.preventDefault();
     const rect = canvas.getBoundingClientRect();
-    const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
-    for (const ev of events) {
-      activeStroke.points.push(getPointFromRect(ev, rect));
+    if (!activeStroke) {
+      // Apple Pencil Pro hover preview (stylus hovering above display with no contact)
+      if (e.pointerType === 'pen' && e.buttons === 0) {
+        hoverState = eventToSamplePoint(e, rect);
+        schedulePresent();
+      }
+      return;
     }
+    if (e.pointerId !== activePointerId) return;
+    e.preventDefault();
+    const { committed, predicted } = extractMoveSamples(e, rect);
+    for (const pt of committed) {
+      activeStroke.points.push(pt);
+    }
+    predictedPoints = predicted;
     schedulePresent();
   });
 
-  function finishStroke(e) {
+  canvas.addEventListener('pointerleave', () => {
+    if (hoverState) {
+      hoverState = null;
+      schedulePresent();
+    }
+  });
+
+  function commitStroke(e) {
     if (!activeStroke || (e && e.pointerId !== activePointerId)) return;
-    strokes.push(activeStroke);
     const committed = activeStroke;
+    strokes.push(committed);
     activeStroke = null;
+    predictedPoints = [];
     activePointerId = null;
     activePointerType = null;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -288,8 +344,19 @@ export function createPencilCanvas({
     syncToolbarState();
   }
 
-  canvas.addEventListener('pointerup', finishStroke);
-  canvas.addEventListener('pointercancel', finishStroke);
+  // On iPadOS, pointercancel fires when palm rejection, OS gestures, or Scribble interrupt a stroke.
+  // Best practice: discard the cancelled stroke rather than committing stray marks.
+  function cancelStroke(e) {
+    if (!activeStroke || (e && e.pointerId !== activePointerId)) return;
+    activeStroke = null;
+    predictedPoints = [];
+    activePointerId = null;
+    activePointerType = null;
+    presentFrame();
+  }
+
+  canvas.addEventListener('pointerup', commitStroke);
+  canvas.addEventListener('pointercancel', cancelStroke);
 
   // Single-row 44x44px SVG icon toolbar
   const penBtn = el('button', { type: 'button', class: 'pencil-tool-btn', 'aria-pressed': 'true', 'aria-label': 'Pen', title: 'Pen' }, [
@@ -532,9 +599,10 @@ export function createPencilCanvas({
     });
   });
 
+  let resizeObs = null;
   if (typeof ResizeObserver !== 'undefined') {
-    const ro = new ResizeObserver(() => rebuildCommittedLayer());
-    ro.observe(stage);
+    resizeObs = new ResizeObserver(() => rebuildCommittedLayer());
+    resizeObs.observe(stage);
   }
 
   let themeObs = null;
@@ -554,6 +622,7 @@ export function createPencilCanvas({
       return strokes.length > 0;
     },
     destroy() {
+      resizeObs?.disconnect();
       themeObs?.disconnect();
       window.removeEventListener('keydown', onKeyDown);
       document.body.classList.remove('pencil-fullscreen-open');
