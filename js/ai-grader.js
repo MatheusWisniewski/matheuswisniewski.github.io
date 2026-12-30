@@ -6,7 +6,14 @@
  */
 
 const API_KEY_STORAGE = 'elec0137.geminiKey.v1';
-const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+// Current free-tier multimodal models (Dec 2026); automatically falls back on 404/429
+export const GEMINI_MODELS = [
+  'gemini-helium',
+  'gemini-3.8-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-4-hydrogen'
+];
 const REQUEST_TIMEOUT_MS = 30_000;
 
 export function getSavedGeminiKey() {
@@ -34,6 +41,17 @@ function stripJsonFences(text) {
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim();
+}
+
+/**
+ * Extract the JSON response text from a generateContent payload,
+ * skipping any internal thinking parts (`part.thought === true`).
+ */
+export function extractGeminiJsonText(data) {
+  const parts = data?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts) || parts.length === 0) return '';
+  const answerPart = parts.find((p) => typeof p?.text === 'string' && !p.thought) || parts[parts.length - 1];
+  return stripJsonFences(answerPart?.text || '');
 }
 
 export async function assessHandwritingWithGemini({ pngDataUrl, question, userTypedAnswers = {} }) {
@@ -71,6 +89,7 @@ export async function assessHandwritingWithGemini({ pngDataUrl, question, userTy
     '{"verdict":"correct"|"partial"|"incorrect"|"unreadable","estimatedMarks":number,"maxMarks":number,"transcribedSummary":"short 1-2 sentence summary of what you read from the handwriting/diagram","stepFeedback":[{"step":"short step label","status":"ok"|"issue"|"missing","note":"concrete feedback"}],"nextTip":"one short exam tip"}'
   ].filter(Boolean).join('\n\n');
 
+  // Note: sampling parameters like temperature are deprecated on Gemini 3.x/Helium models
   const body = {
     contents: [
       {
@@ -81,76 +100,94 @@ export async function assessHandwritingWithGemini({ pngDataUrl, question, userTy
       }
     ],
     generationConfig: {
-      temperature: 0.1,
       responseMimeType: 'application/json'
     }
   };
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let res = null;
+  let lastErrText = '';
+  let lastStatus = 0;
+  let usedModel = GEMINI_MODELS[0];
 
-  let res;
-  try {
-    res = await fetch(GEMINI_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey
-      },
-      body: JSON.stringify(body),
-      signal: controller.signal
-    });
-  } catch (err) {
-    clearTimeout(timeoutId);
-    if (err?.name === 'AbortError') {
+  for (let i = 0; i < GEMINI_MODELS.length; i++) {
+    const model = GEMINI_MODELS[i];
+    usedModel = model;
+    const endpoint = `${GEMINI_API_BASE}/${model}:generateContent`;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+    try {
+      res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal
+      });
+    } catch (err) {
+      clearTimeout(timeoutId);
+      if (err?.name === 'AbortError') {
+        return {
+          ok: false,
+          code: 'TIMEOUT',
+          error: 'Gemini request timed out after 30s. Check your Wi-Fi or use the offline Scribble check.'
+        };
+      }
       return {
         ok: false,
-        code: 'TIMEOUT',
-        error: 'Gemini request timed out after 30s. Check your Wi-Fi or use the offline Scribble check.'
+        code: 'NETWORK',
+        error: `Could not reach Gemini API (${err?.message || 'network error'}). Offline Scribble grading still works normally.`
       };
     }
-    return {
-      ok: false,
-      code: 'NETWORK',
-      error: `Could not reach Gemini API (${err?.message || 'network error'}). Offline Scribble grading still works normally.`
-    };
-  }
-  clearTimeout(timeoutId);
+    clearTimeout(timeoutId);
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    if (res.status === 401 || res.status === 403) {
+    if (res.ok) break;
+
+    lastStatus = res.status;
+    lastErrText = await res.text().catch(() => '');
+    const hasMoreModels = i < GEMINI_MODELS.length - 1;
+    // Automatically try the next free-tier model if this one is unavailable (404) or rate-limited (429)
+    if (hasMoreModels && (res.status === 404 || res.status === 429)) {
+      continue;
+    }
+    break;
+  }
+
+  if (!res || !res.ok) {
+    if (lastStatus === 401 || lastStatus === 403) {
       return {
         ok: false,
-        code: `HTTP_${res.status}`,
+        code: `HTTP_${lastStatus}`,
         error: 'Gemini API rejected your key (HTTP 401/403). Verify the key in "AI Key" and ensure Gemini API is enabled.'
       };
     }
-    if (res.status === 429) {
+    if (lastStatus === 429) {
       return {
         ok: false,
         code: 'HTTP_429',
         error: 'Gemini API rate limit reached (HTTP 429). Wait a minute and retry, or use offline Scribble grading.'
       };
     }
-    if (res.status === 400) {
+    if (lastStatus === 400) {
       return {
         ok: false,
         code: 'HTTP_400',
-        error: `Gemini API rejected the request (HTTP 400 — check key format or image size). ${errText.slice(0, 100)}`
+        error: `Gemini API rejected the request (HTTP 400 — check key format or image size). ${lastErrText.slice(0, 100)}`
       };
     }
     return {
       ok: false,
-      code: `HTTP_${res.status}`,
-      error: `Gemini API returned HTTP ${res.status}. ${errText.slice(0, 120)}`
+      code: `HTTP_${lastStatus}`,
+      error: `Gemini API (${usedModel}) returned HTTP ${lastStatus}. ${lastErrText.slice(0, 140)}`
     };
   }
 
   let parsed;
   try {
     const data = await res.json();
-    const rawText = stripJsonFences(data?.candidates?.[0]?.content?.parts?.[0]?.text || '');
+    const rawText = extractGeminiJsonText(data);
     parsed = JSON.parse(rawText);
   } catch {
     return {
@@ -173,6 +210,7 @@ export async function assessHandwritingWithGemini({ pngDataUrl, question, userTy
 
   return {
     ok: true,
+    model: usedModel,
     result: {
       verdict: ['correct', 'partial', 'incorrect', 'unreadable'].includes(parsed?.verdict) ? parsed.verdict : 'partial',
       estimatedMarks: Number.isFinite(Number(parsed?.estimatedMarks))
