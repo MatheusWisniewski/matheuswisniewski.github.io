@@ -1,9 +1,9 @@
 /**
  * Apple Pencil Pro Interactive Engineering Scratchpad
+ * - Rejects hand/palm touches by default (Pencil-only ON; pen + desktop mouse draw)
+ * - Optional Fullscreen iPad Pro canvas mode with a 1-tap Question Peek drawer
  * - 120Hz smooth vector ink with offscreen committed-stroke caching & rAF batching
- * - Palm rejection (active-stroke guard + Pencil-only mode)
- * - Single-row 44x44px SVG icon toolbar (Pen, Highlight, Eraser, Undo, Redo, Clear, Palm lock, Expand)
- * - 3 diagram ink colors (ink, accent, amber) + roving tabindex keyboard support
+ * - Single-row 44x44px SVG icon toolbar (Pen, Highlight, Eraser, 3 ink swatches, Undo, Redo, Clear, Palm lock, Question peek, Fullscreen)
  * - Live data-theme MutationObserver + bounded localStorage stroke persistence
  */
 
@@ -41,7 +41,6 @@ function loadPersistedStrokes() {
 
 function persistStrokeStore() {
   try {
-    // Keep only the most recent MAX_STORED_SESSIONS entries (LRU bounded)
     while (strokeStore.size > MAX_STORED_SESSIONS) {
       const oldestKey = strokeStore.keys().next().value;
       strokeStore.delete(oldestKey);
@@ -76,13 +75,18 @@ function makeIcon(paths) {
   return svg;
 }
 
-export function createPencilCanvas({ sessionKey, hintText = 'Use Apple Pencil Pro to work out algebra or draw diagrams.' }) {
+export function createPencilCanvas({
+  sessionKey,
+  hintText = 'Apple Pencil Pro active (hand touches ignored).',
+  question = null
+}) {
   loadPersistedStrokes();
 
   let tool = 'pen'; // 'pen' | 'highlight' | 'eraser'
   let inkColor = 'ink'; // 'ink' | 'accent' | 'amber'
-  let pencilOnly = false;
-  let expanded = false;
+  let pencilOnly = true; // Reject hand/palm touches by default on iPad!
+  let isFullscreen = false;
+  let showQuestionPeek = false;
   let strokes = strokeStore.get(sessionKey) ? [...strokeStore.get(sessionKey)] : [];
   let redoStack = [];
   let activeStroke = null;
@@ -114,7 +118,7 @@ export function createPencilCanvas({ sessionKey, hintText = 'Use Apple Pencil Pr
   }
 
   function saveToSession() {
-    strokeStore.delete(sessionKey); // refresh LRU position
+    strokeStore.delete(sessionKey);
     strokeStore.set(sessionKey, [...strokes]);
     persistStrokeStore();
   }
@@ -229,10 +233,21 @@ export function createPencilCanvas({ sessionKey, hintText = 'Use Apple Pencil Pr
     };
   }
 
+  // Prevent iPadOS Safari palm touches from triggering stray scroll/loupe while writing with Apple Pencil
+  canvas.addEventListener(
+    'touchstart',
+    (e) => {
+      if (!pencilOnly) return;
+      const allDirect = Array.from(e.touches).every((t) => t.touchType !== 'stylus');
+      if (allDirect) e.preventDefault();
+    },
+    { passive: false }
+  );
+
   canvas.addEventListener('pointerdown', (e) => {
+    // Strict palm/hand rejection by default: only Apple Pencil ('pen') or desktop mouse draws
     if (pencilOnly && e.pointerType === 'touch') return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    // Active-stroke palm guard ([S5]): ignore stray palms while a stroke is already in progress
     if (activeStroke) return;
     if (activePointerType === 'pen' && e.pointerType === 'touch') return;
 
@@ -250,7 +265,6 @@ export function createPencilCanvas({ sessionKey, hintText = 'Use Apple Pencil Pr
   canvas.addEventListener('pointermove', (e) => {
     if (!activeStroke || e.pointerId !== activePointerId) return;
     e.preventDefault();
-    // Read bounding rect once per event instead of per coalesced event ([S6])
     const rect = canvas.getBoundingClientRect();
     const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
     for (const ev of events) {
@@ -266,7 +280,6 @@ export function createPencilCanvas({ sessionKey, hintText = 'Use Apple Pencil Pr
     activeStroke = null;
     activePointerId = null;
     activePointerType = null;
-    // Paint just the new stroke onto offscreen cache (O(1) instead of redrawing entire history)
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     offCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawSingleStroke(offCtx, committed, getThemeColors());
@@ -278,7 +291,7 @@ export function createPencilCanvas({ sessionKey, hintText = 'Use Apple Pencil Pr
   canvas.addEventListener('pointerup', finishStroke);
   canvas.addEventListener('pointercancel', finishStroke);
 
-  // Single-row 44x44px SVG icon toolbar ([P2], [O1], [O2])
+  // Single-row 44x44px SVG icon toolbar
   const penBtn = el('button', { type: 'button', class: 'pencil-tool-btn', 'aria-pressed': 'true', 'aria-label': 'Pen', title: 'Pen' }, [
     makeIcon(['M12 20h9', 'M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z'])
   ]);
@@ -322,12 +335,65 @@ export function createPencilCanvas({ sessionKey, hintText = 'Use Apple Pencil Pr
   const clearBtn = el('button', { type: 'button', class: 'pencil-tool-btn', 'aria-label': 'Clear scratchpad', title: 'Clear scratchpad' }, [
     makeIcon(['M3 6h18', 'M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6', 'M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2'])
   ]);
-  const palmBtn = el('button', { type: 'button', class: 'pencil-tool-btn', 'aria-pressed': 'false', 'aria-label': 'Pencil only palm rejection', title: 'Pencil only (ignore finger touches)' }, [
+  const palmBtn = el('button', { type: 'button', class: 'pencil-tool-btn', 'aria-pressed': 'true', 'aria-label': 'Pencil only (hand touches rejected)', title: 'Pencil only: ON (hand touches rejected — tap to allow finger drawing)' }, [
     makeIcon(['M18 11V6a2 2 0 0 0-4 0', 'M14 10V4a2 2 0 0 0-4 0v2', 'M10 10.5V6a2 2 0 0 0-4 0v8', 'M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15'])
   ]);
-  const expandBtn = el('button', { type: 'button', class: 'pencil-tool-btn', 'aria-pressed': 'false', 'aria-label': 'Expand canvas height', title: 'Toggle tall canvas' }, [
+
+  // Question Peek button (visible when fullscreen so user can glance at the prompt anytime with 1 tap)
+  const questionBtn = el('button', {
+    type: 'button',
+    class: 'pencil-label-btn pencil-q-toggle',
+    'aria-expanded': 'false',
+    'aria-label': 'View question prompt',
+    title: 'Show or hide the question prompt',
+    hidden: true
+  }, [
+    makeIcon(['M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z']),
+    el('span', { text: 'Question' })
+  ]);
+
+  // Fullscreen toggle button
+  const fsBtn = el('button', {
+    type: 'button',
+    class: 'pencil-tool-btn',
+    'aria-pressed': 'false',
+    'aria-label': 'Fullscreen scratchpad',
+    title: 'Toggle fullscreen Apple Pencil Pro canvas'
+  }, [
     makeIcon(['M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7'])
   ]);
+
+  // Collapsible Question Peek Drawer inside fullscreen mode
+  const peekDrawer = el('div', { class: 'pencil-question-peek', hidden: true });
+  if (question) {
+    peekDrawer.appendChild(
+      el('div', { class: 'pencil-peek-head' }, [
+        el('span', { class: 'lab-badge', text: `${question.code.replace(/\s*·\s*/g, ': ')} (${question.marks} marks)` }),
+        el('button', {
+          type: 'button',
+          class: 'text-btn pencil-peek-close',
+          text: 'Hide',
+          onClick: () => {
+            showQuestionPeek = false;
+            syncToolbarState();
+          }
+        })
+      ])
+    );
+    peekDrawer.appendChild(el('p', { class: 'pencil-peek-prompt', text: question.prompt }));
+    if (question.checkpoints?.length) {
+      peekDrawer.appendChild(
+        el(
+          'ul',
+          { class: 'pencil-peek-cps' },
+          question.checkpoints.map((cp) => el('li', { text: `${cp.label} (${cp.marks}m)` }))
+        )
+      );
+    }
+  }
+
+  const hintBar = el('p', { class: 'pencil-hint', text: hintText });
+  const stage = el('div', { class: 'pencil-stage' }, [canvas]);
 
   function syncToolbarState() {
     penBtn.setAttribute('aria-pressed', String(tool === 'pen'));
@@ -335,9 +401,22 @@ export function createPencilCanvas({ sessionKey, hintText = 'Use Apple Pencil Pr
     eraseBtn.setAttribute('aria-pressed', String(tool === 'eraser'));
     swatches.forEach((s) => s.btn.setAttribute('aria-pressed', String(tool === 'pen' && inkColor === s.id)));
     palmBtn.setAttribute('aria-pressed', String(pencilOnly));
-    expandBtn.setAttribute('aria-pressed', String(expanded));
+    palmBtn.title = pencilOnly
+      ? 'Pencil only: ON (hand touches rejected — tap to allow finger drawing)'
+      : 'Pencil only: OFF (finger drawing allowed — tap to reject hand touches)';
+    fsBtn.setAttribute('aria-pressed', String(isFullscreen));
+    fsBtn.setAttribute('aria-label', isFullscreen ? 'Exit fullscreen scratchpad' : 'Fullscreen scratchpad');
+    fsBtn.title = isFullscreen ? 'Exit fullscreen (Esc)' : 'Toggle fullscreen Apple Pencil Pro canvas';
+
+    questionBtn.hidden = !isFullscreen || !question;
+    questionBtn.setAttribute('aria-expanded', String(showQuestionPeek));
+    peekDrawer.hidden = !isFullscreen || !showQuestionPeek || !question;
+
     undoBtn.disabled = strokes.length === 0;
     redoBtn.disabled = redoStack.length === 0;
+    hintBar.textContent = pencilOnly
+      ? `${hintText}  (Palm rejection ON)`
+      : `${hintText}  (Finger drawing allowed)`;
   }
 
   penBtn.addEventListener('click', () => { tool = 'pen'; syncToolbarState(); });
@@ -383,53 +462,81 @@ export function createPencilCanvas({ sessionKey, hintText = 'Use Apple Pencil Pr
   palmBtn.addEventListener('click', () => {
     pencilOnly = !pencilOnly;
     syncToolbarState();
+    showToast(pencilOnly ? 'Pencil only ON — hand touches ignored.' : 'Finger drawing enabled.');
   });
 
-  const stage = el('div', { class: 'pencil-stage' }, [canvas]);
-
-  expandBtn.addEventListener('click', () => {
-    expanded = !expanded;
-    stage.classList.toggle('is-expanded', expanded);
+  questionBtn.addEventListener('click', () => {
+    showQuestionPeek = !showQuestionPeek;
     syncToolbarState();
     requestAnimationFrame(rebuildCommittedLayer);
-  });
-
-  const allToolbarButtons = [penBtn, hiBtn, eraseBtn, ...swatches.map((s) => s.btn), undoBtn, redoBtn, clearBtn, palmBtn, expandBtn];
-  allToolbarButtons.forEach((b, idx) => {
-    b.setAttribute('tabindex', idx === 0 ? '0' : '-1');
-    b.addEventListener('keydown', (e) => {
-      let next = null;
-      if (e.key === 'ArrowRight') next = (idx + 1) % allToolbarButtons.length;
-      else if (e.key === 'ArrowLeft') next = (idx - 1 + allToolbarButtons.length) % allToolbarButtons.length;
-      else if (e.key === 'Home') next = 0;
-      else if (e.key === 'End') next = allToolbarButtons.length - 1;
-      if (next !== null) {
-        e.preventDefault();
-        allToolbarButtons.forEach((btn, i) => btn.setAttribute('tabindex', i === next ? '0' : '-1'));
-        allToolbarButtons[next].focus();
-      }
-    });
   });
 
   const toolbar = el('div', { class: 'pencil-toolbar', role: 'toolbar', 'aria-label': 'Apple Pencil tools' }, [
     el('div', { class: 'pencil-tool-group' }, [penBtn, hiBtn, eraseBtn]),
     el('div', { class: 'pencil-tool-group pencil-swatch-group' }, swatches.map((s) => s.btn)),
-    el('div', { class: 'pencil-tool-group' }, [undoBtn, redoBtn, clearBtn, palmBtn, expandBtn])
+    el('div', { class: 'pencil-tool-group' }, [undoBtn, redoBtn, clearBtn, palmBtn, questionBtn, fsBtn])
   ]);
 
   const wrapper = el('div', { class: 'pencil-pad' }, [
     toolbar,
-    el('p', { class: 'pencil-hint', text: hintText }),
+    peekDrawer,
+    hintBar,
     stage
   ]);
 
-  // ResizeObserver keeps dot-grid & strokes sharp on iPad rotation
+  function setFullscreen(next) {
+    isFullscreen = Boolean(next);
+    if (!isFullscreen) showQuestionPeek = false;
+    wrapper.classList.toggle('is-fullscreen', isFullscreen);
+    document.body.classList.toggle('pencil-fullscreen-open', isFullscreen);
+    syncToolbarState();
+    requestAnimationFrame(rebuildCommittedLayer);
+  }
+
+  fsBtn.addEventListener('click', () => setFullscreen(!isFullscreen));
+
+  // Escape closes Question Peek first, then exits Fullscreen ([IA-12])
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape' && isFullscreen) {
+      e.preventDefault();
+      if (showQuestionPeek) {
+        showQuestionPeek = false;
+        syncToolbarState();
+        requestAnimationFrame(rebuildCommittedLayer);
+      } else {
+        setFullscreen(false);
+        fsBtn.focus();
+      }
+    }
+  };
+  window.addEventListener('keydown', onKeyDown);
+
+  const allToolbarButtons = [penBtn, hiBtn, eraseBtn, ...swatches.map((s) => s.btn), undoBtn, redoBtn, clearBtn, palmBtn, questionBtn, fsBtn];
+  allToolbarButtons.forEach((b, idx) => {
+    b.setAttribute('tabindex', idx === 0 ? '0' : '-1');
+    b.addEventListener('keydown', (e) => {
+      const visible = allToolbarButtons.filter((btn) => !btn.hidden);
+      const curIdx = visible.indexOf(b);
+      if (curIdx < 0) return;
+      let next = null;
+      if (e.key === 'ArrowRight') next = (curIdx + 1) % visible.length;
+      else if (e.key === 'ArrowLeft') next = (curIdx - 1 + visible.length) % visible.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = visible.length - 1;
+      if (next !== null) {
+        e.preventDefault();
+        allToolbarButtons.forEach((btn) => btn.setAttribute('tabindex', '-1'));
+        visible[next].setAttribute('tabindex', '0');
+        visible[next].focus();
+      }
+    });
+  });
+
   if (typeof ResizeObserver !== 'undefined') {
     const ro = new ResizeObserver(() => rebuildCommittedLayer());
     ro.observe(stage);
   }
 
-  // MutationObserver redraws canvas immediately when user toggles Light/Dark theme ([S7], [P5])
   let themeObs = null;
   if (typeof MutationObserver !== 'undefined') {
     themeObs = new MutationObserver(() => rebuildCommittedLayer());
@@ -448,11 +555,10 @@ export function createPencilCanvas({ sessionKey, hintText = 'Use Apple Pencil Pr
     },
     destroy() {
       themeObs?.disconnect();
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.classList.remove('pencil-fullscreen-open');
     },
     redraw: rebuildCommittedLayer,
-    /**
-     * Export high-contrast light-paper PNG covering union of canvas & stroke bounds ([S12])
-     */
     toPngDataUrl() {
       let maxX = Math.max(600, Math.round(cssW || 720));
       let maxY = Math.max(420, Math.round(cssH || 460));

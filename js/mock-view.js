@@ -427,7 +427,8 @@ export function renderMockWorkbench(main, focusTarget = null) {
   // Split-Pane iPad Workspace
   const pencilPad = createPencilCanvas({
     sessionKey: key,
-    hintText: q.diagramHint || 'Use Apple Pencil Pro to sketch diagrams and work out algebra.'
+    hintText: q.diagramHint || 'Use Apple Pencil Pro to sketch diagrams and work out algebra.',
+    question: q
   });
   activePencilPad = pencilPad;
 
