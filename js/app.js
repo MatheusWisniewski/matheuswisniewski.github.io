@@ -30,6 +30,10 @@ let currentReviewCardId = null;
 // Session queue state so Good/Easy advance and Again rotates to back of session queue ([S1])
 let reviewSessionFilter = null;
 let reviewSessionQueue = [];
+let reviewSessionTotal = 0;
+let reviewSessionStreak = 0;
+let pendingCardEnterAnim = false;
+let isGradingTransition = false;
 let lastBannerRenderKey = null;
 let isInitialBootRoute = true;
 
@@ -115,6 +119,8 @@ function ensureSessionQueue(filter, forceReset = false) {
   if (forceReset || reviewSessionFilter !== filter) {
     reviewSessionFilter = filter;
     reviewSessionQueue = buildSessionQueue(filter);
+    reviewSessionTotal = reviewSessionQueue.length;
+    reviewSessionStreak = 0;
   }
 }
 
@@ -340,9 +346,101 @@ function renderWeekSheet(weekId) {
    View 2 — Review Deck (#review · 3-Box Leitner · Session Queue + Undo)
    ========================================================================== */
 
+function attachSwipeToGrade(cardEl, cardId) {
+  let pointerId = null;
+  let startX = 0;
+  let startY = 0;
+  let startTime = 0;
+  let dragging = false;
+  let cancelled = false;
+  let lastDx = 0;
+
+  const againStamp = el('span', { class: 'swipe-stamp is-again', 'aria-hidden': 'true', text: 'Again' });
+  const goodStamp = el('span', { class: 'swipe-stamp is-good', 'aria-hidden': 'true', text: 'Good' });
+  cardEl.appendChild(againStamp);
+  cardEl.appendChild(goodStamp);
+
+  const resetCard = () => {
+    cardEl.classList.remove('is-dragging');
+    cardEl.style.transform = '';
+    againStamp.style.opacity = '0';
+    goodStamp.style.opacity = '0';
+  };
+
+  cardEl.addEventListener('pointerdown', (e) => {
+    if (isGradingTransition) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.target.closest('button, a, input, select, textarea, summary, table')) return;
+    pointerId = e.pointerId;
+    startX = e.clientX;
+    startY = e.clientY;
+    startTime = performance.now();
+    dragging = false;
+    cancelled = false;
+    lastDx = 0;
+  });
+
+  cardEl.addEventListener('pointermove', (e) => {
+    if (pointerId === null || e.pointerId !== pointerId || cancelled) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (!dragging) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
+        cancelled = true;
+        return;
+      }
+      if (Math.abs(dx) < 12) return;
+      dragging = true;
+      cardEl.classList.add('is-dragging');
+      try {
+        cardEl.setPointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore synthetic/interrupted pointer capture errors
+      }
+    }
+    lastDx = dx;
+    const clamped = Math.max(-150, Math.min(150, dx));
+    const tilt = clamped * 0.035;
+    cardEl.style.transform = `translateX(${clamped}px) rotate(${tilt.toFixed(2)}deg)`;
+    const progress = Math.min(1, Math.max(0, (Math.abs(clamped) - 24) / 72));
+    if (clamped < 0) {
+      againStamp.style.opacity = String(progress);
+      goodStamp.style.opacity = '0';
+    } else {
+      goodStamp.style.opacity = String(progress);
+      againStamp.style.opacity = '0';
+    }
+  });
+
+  const finishDrag = (e) => {
+    if (pointerId === null || (e && e.pointerId !== pointerId)) return;
+    pointerId = null;
+    if (!dragging) return;
+    dragging = false;
+    const dt = Math.max(16, performance.now() - startTime);
+    const velocity = Math.abs(lastDx) / dt; // px/ms
+    const commit = Math.abs(lastDx) >= 88 || (Math.abs(lastDx) >= 42 && velocity >= 0.35);
+    if (commit) {
+      cardEl.classList.remove('is-dragging');
+      cardEl.style.transform = '';
+      handleGrade(cardId, lastDx < 0 ? 'again' : 'good');
+    } else {
+      resetCard();
+    }
+  };
+
+  cardEl.addEventListener('pointerup', finishDrag);
+  cardEl.addEventListener('pointercancel', () => {
+    pointerId = null;
+    dragging = false;
+    resetCard();
+  });
+}
+
 function setReviewFilter(nextFilter) {
   reviewFilter = nextFilter;
   reviewReveal = false;
+  pendingCardEnterAnim = true;
   ensureSessionQueue(nextFilter, true);
   const targetHash = nextFilter === 'due' ? '#review' : `#review?filter=${encodeURIComponent(nextFilter)}`;
   if (window.location.hash !== targetHash) {
@@ -364,8 +462,8 @@ function renderReviewDeck(focusTarget = null) {
 
   const header = el('header', { class: 'week-header review-header' }, [
     el('p', { class: 'week-kicker', text: '3-Box Leitner Spaced Repetition' }),
-    el('h1', { class: 'week-title', text: 'Active Recall & Blank-Page Drills' }),
-    el('p', { class: 'week-subtitle', text: 'Again rotates to the back; Good adds 2 days; Easy adds 5 days.' })
+    el('h1', { class: 'week-title', text: 'Atomic Recall & Blank-Page Drills' }),
+    el('p', { class: 'week-subtitle', text: 'One concept per card. Again rotates to the back; Good adds 2 days; Easy adds 5 days.' })
   ]);
   shell.appendChild(header);
 
@@ -395,12 +493,59 @@ function renderReviewDeck(focusTarget = null) {
 
   const allById = new Map(getAllCards().map((c) => [c.id, c]));
   reviewSessionQueue = reviewSessionQueue.filter((id) => allById.has(id));
+  if (reviewSessionTotal < reviewSessionQueue.length) {
+    reviewSessionTotal = reviewSessionQueue.length;
+  }
+
+  // Determinate session progress bar (GPU-composited scaleX)
+  if (reviewSessionTotal > 0) {
+    const completed = Math.max(0, reviewSessionTotal - reviewSessionQueue.length);
+    const ratio = Math.min(1, completed / reviewSessionTotal);
+    const fill = el('div', { class: 'review-progress-fill' });
+    fill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    shell.appendChild(
+      el('div', { class: 'review-progress-wrap' }, [
+        el('div', { class: 'review-progress-meta' }, [
+          el('span', { text: `${completed} / ${reviewSessionTotal} completed` }),
+          reviewSessionStreak >= 2
+            ? el('span', { class: 'review-streak-pill', text: `${reviewSessionStreak} streak` })
+            : el('span', { text: `${reviewSessionQueue.length} remaining` })
+        ]),
+        el(
+          'div',
+          {
+            class: 'review-progress-track',
+            role: 'progressbar',
+            'aria-label': 'Session progress',
+            'aria-valuemin': '0',
+            'aria-valuemax': String(reviewSessionTotal),
+            'aria-valuenow': String(completed)
+          },
+          [fill]
+        )
+      ])
+    );
+  }
 
   if (reviewSessionQueue.length === 0) {
     currentReviewCardId = null;
+    pendingCardEnterAnim = false;
     const isDueFilter = reviewFilter === 'due';
+    const checkSvg = svgEl('svg', {
+      width: 22,
+      height: 22,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': 2.2,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      'aria-hidden': 'true'
+    });
+    checkSvg.appendChild(svgEl('path', { d: 'M20 6 9 17l-5-5' }));
     shell.appendChild(
-      el('section', { class: 'review-card', id: 'active-review-card' }, [
+      el('section', { class: 'review-card review-complete-card', id: 'active-review-card' }, [
+        el('div', { class: 'review-complete-badge' }, [checkSvg]),
         el('h2', { class: 'section-heading', text: isDueFilter ? 'All due cards finished' : 'Session complete' }),
         el('p', {
           class: 'prose-block',
@@ -415,6 +560,7 @@ function renderReviewDeck(focusTarget = null) {
                 class: 'btn btn-primary',
                 text: 'Restart this filter',
                 onClick: () => {
+                  pendingCardEnterAnim = true;
                   ensureSessionQueue(reviewFilter, true);
                   renderReviewDeck('next');
                 }
@@ -437,7 +583,12 @@ function renderReviewDeck(focusTarget = null) {
   currentReviewCardId = card.id;
   const rec = appState.cards[card.id];
 
-  const cardEl = el('section', { class: 'review-card', id: 'active-review-card' });
+  const cardClasses = ['review-card'];
+  if (!reviewReveal) cardClasses.push('is-unrevealed');
+  if (pendingCardEnterAnim) cardClasses.push('is-entering');
+  pendingCardEnterAnim = false;
+
+  const cardEl = el('section', { class: cardClasses.join(' '), id: 'active-review-card' });
   cardEl.appendChild(
     el('div', { class: 'card-meta-row' }, [
       el('span', { class: 'card-type-pill', text: card.tag.replace(/\s*·\s*/g, ': ') }),
@@ -462,6 +613,7 @@ function renderReviewDeck(focusTarget = null) {
           onClick: () => {
             reviewVariantSeed = Math.floor(Math.random() * 9000) + 1000;
             reviewReveal = false;
+            pendingCardEnterAnim = true;
             renderReviewDeck('next');
           }
         })
@@ -474,7 +626,11 @@ function renderReviewDeck(focusTarget = null) {
   const liveStatus = el('div', { class: 'sr-only', 'aria-live': 'polite' });
   if (reviewReveal) {
     liveStatus.textContent = 'Answer and marking rubric revealed.';
-    const answerArea = el('div', { class: 'reveal-block', id: 'review-answer-block', tabindex: '-1' });
+    const answerArea = el('div', {
+      class: focusTarget === 'reveal' ? 'reveal-block is-revealing' : 'reveal-block',
+      id: 'review-answer-block',
+      tabindex: '-1'
+    });
     if (card.type === 'blank-page') {
       if (card.buildSvg) {
         answerArea.appendChild(el('div', { class: 'svg-stage' }, [card.buildSvg()]));
@@ -495,10 +651,20 @@ function renderReviewDeck(focusTarget = null) {
       answerArea.appendChild(el('div', { class: 'prose-block' }, [el('p', { text: card.answer })]));
     }
     cardEl.appendChild(answerArea);
+    attachSwipeToGrade(cardEl, card.id);
+  } else {
+    cardEl.appendChild(el('span', { class: 'card-tap-cue', text: 'Tap card to reveal' }));
+    cardEl.addEventListener('click', (e) => {
+      if (e.target.closest('button, a')) return;
+      if (window.getSelection?.()?.toString()) return;
+      reviewReveal = true;
+      renderReviewDeck('reveal');
+    });
   }
   cardEl.appendChild(liveStatus);
 
-  shell.appendChild(cardEl);
+  const stage = el('div', { class: reviewSessionQueue.length > 1 ? 'review-deck-stage has-more' : 'review-deck-stage' }, [cardEl]);
+  shell.appendChild(stage);
 
   if (!reviewReveal) {
     shell.appendChild(
@@ -515,7 +681,7 @@ function renderReviewDeck(focusTarget = null) {
         })
       ])
     );
-    shell.appendChild(el('p', { class: 'kbd-hint', text: 'Space to reveal   [ / ] to switch weeks' }));
+    shell.appendChild(el('p', { class: 'kbd-hint', text: 'Tap card or Space to reveal   [ / ] to switch weeks' }));
   } else {
     shell.appendChild(
       el('div', { class: 'grade-bar grade-bar-sticky', role: 'group', 'aria-label': 'Grade card' }, [
@@ -542,7 +708,7 @@ function renderReviewDeck(focusTarget = null) {
         })
       ])
     );
-    shell.appendChild(el('p', { class: 'kbd-hint', text: '1 Again   2 Good   3 Easy' }));
+    shell.appendChild(el('p', { class: 'kbd-hint', text: 'Swipe left (Again) · right (Good)   or press 1 / 2 / 3' }));
   }
 
   // Preserve keyboard/VoiceOver focus across Reveal & Grade DOM swaps ([S6], [P3], [O6])
@@ -554,33 +720,53 @@ function renderReviewDeck(focusTarget = null) {
 }
 
 function handleGrade(cardId, grade) {
+  if (isGradingTransition) return;
   const prevRec = appState.cards[cardId] ? { ...appState.cards[cardId] } : null;
   const prevQueue = [...reviewSessionQueue];
   const prevFilter = reviewFilter;
+  const prevStreak = reviewSessionStreak;
 
-  const next = gradeCard(appState, cardId, grade);
-  reviewSessionQueue = advanceReviewSessionQueue(reviewSessionQueue, cardId, grade);
-  reviewReveal = false;
-  reviewVariantSeed = Math.floor(Math.random() * 9000) + 1000;
-  persist(next);
-  renderReviewDeck('next');
+  const commitGrade = () => {
+    isGradingTransition = false;
+    const next = gradeCard(appState, cardId, grade);
+    reviewSessionQueue = advanceReviewSessionQueue(reviewSessionQueue, cardId, grade);
+    reviewSessionStreak = grade === 'again' ? 0 : reviewSessionStreak + 1;
+    reviewReveal = false;
+    pendingCardEnterAnim = true;
+    reviewVariantSeed = Math.floor(Math.random() * 9000) + 1000;
+    persist(next);
+    renderReviewDeck('next');
 
-  const gradeText = grade === 'again' ? 'Again (moved to back)' : grade === 'good' ? 'Good (+2 days)' : 'Easy (+5 days)';
-  showToast(`Graded ${gradeText}.`, {
-    durationMs: 6000,
-    actionLabel: 'Undo',
-    onAction: () => {
-      const restoredCards = { ...appState.cards };
-      if (prevRec) restoredCards[cardId] = prevRec;
-      else delete restoredCards[cardId];
-      reviewFilter = prevFilter;
-      reviewSessionFilter = prevFilter;
-      reviewSessionQueue = prevQueue;
-      reviewReveal = false;
-      persist({ ...appState, cards: restoredCards });
-      renderReviewDeck('next');
-    }
-  });
+    const gradeText = grade === 'again' ? 'Again (moved to back)' : grade === 'good' ? 'Good (+2 days)' : 'Easy (+5 days)';
+    showToast(`Graded ${gradeText}.`, {
+      durationMs: 6000,
+      actionLabel: 'Undo',
+      onAction: () => {
+        const restoredCards = { ...appState.cards };
+        if (prevRec) restoredCards[cardId] = prevRec;
+        else delete restoredCards[cardId];
+        reviewFilter = prevFilter;
+        reviewSessionFilter = prevFilter;
+        reviewSessionQueue = prevQueue;
+        reviewSessionStreak = prevStreak;
+        reviewReveal = false;
+        pendingCardEnterAnim = true;
+        persist({ ...appState, cards: restoredCards });
+        renderReviewDeck('next');
+      }
+    });
+  };
+
+  const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  const activeCardEl = document.getElementById('active-review-card');
+  if (activeCardEl && !prefersReduced) {
+    isGradingTransition = true;
+    activeCardEl.classList.remove('is-entering');
+    activeCardEl.classList.add(`is-exiting-${grade}`);
+    setTimeout(commitGrade, 165);
+  } else {
+    commitGrade();
+  }
 }
 
 /* ==========================================================================

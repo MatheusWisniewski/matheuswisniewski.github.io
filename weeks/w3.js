@@ -440,29 +440,45 @@ export const week3 = {
       weekId: 'w3',
       type: 'compare',
       tag: 'Compare · W3 Papers',
-      prompt: 'Compare Jupiter Evolving, PULSE, and Sirius across switching technology, reconfiguration timescale, and control plane.',
+      prompt: 'Compare Jupiter Evolving, PULSE, and Sirius switching tech and timescales.',
       headers: ['System', 'Switching Tech', 'Reconfig Timescale', 'Control Plane'],
       rows: [
-        ['Jupiter Evolving (Google)', '3D-MEMS OCS + direct-connect blocks', 'Milliseconds – minutes', 'Centralized SDN traffic + topology eng.'],
-        ['PULSE (UCL)', 'Passive coupler broadcast-and-select + WDM/TDM', 'O(100 ps) · 10 ns slots', 'Distributed 2.3 ns hardware schedulers'],
-        ['Sirius (Microsoft)', 'Fast-tunable lasers + passive AWGs', '3.84 ns guardband (<912 ps tune)', 'Scheduler-less static cyclic + VLB (no arbiter)']
+        ['Jupiter Evolving', '3D-MEMS OCS + direct-connect', 'ms – minutes', 'Centralized SDN'],
+        ['PULSE (UCL)', 'Passive coupler + WDM/TDM', 'O(100 ps) · 10 ns slots', 'Distributed 2.3 ns HW schedulers'],
+        ['Sirius (Microsoft)', 'Fast-tunable lasers + AWGs', '3.84 ns guardband', 'Scheduler-less static cyclic + VLB']
       ]
     },
     {
       id: 'w3.fact.rc-repeaters.01',
       weekId: 'w3',
       type: 'qa',
-      tag: 'RC Wires · Slides 15–16',
-      prompt: 'How does on-chip RC wire delay scale with length L, what is the maximum bit rate, and how do repeaters overcome this limit?',
-      answer: 'Unbuffered RC wire delay scales quadratically: D = r_l · c_l · L² / 2, capping max bit rate at 1/D. Inserting CMOS repeater buffers breaks the wire into short segments, linearizing delay (∝ L, velocity ≈ 0.1c) at the expense of +87% power consumption and chip area.'
+      tag: 'RC Wires · Slide 15',
+      prompt: 'How does unbuffered on-chip RC wire delay scale with length L, and what caps its max bit rate?',
+      answer: 'Delay scales quadratically: D = r_l · c_l · L² / 2. Max bit rate is capped at 1 / D.'
+    },
+    {
+      id: 'w3.fact.rc-repeaters.02',
+      weekId: 'w3',
+      type: 'qa',
+      tag: 'RC Wires · Slide 16',
+      prompt: 'How do CMOS repeaters fix RC wire delay, and what is the trade-off?',
+      answer: 'They break the wire into short segments, making delay linear in L (velocity ≈ 0.1c), at the cost of +87% power and extra chip area.'
     },
     {
       id: 'w3.fact.sirius-vlb.01',
       weekId: 'w3',
       type: 'qa',
-      tag: 'Paper · Sirius (SIGCOMM 2020)',
-      prompt: 'How does Sirius avoid an optical switch arbiter (Q8 connection), and how does it cut clock-data recovery (CDR) latency to achieve a 3.84 ns guardband?',
-      answer: 'Sirius uses a scheduler-less static round-robin cyclic schedule combined with Valiant Load Balancing (VLB, buffering electrically at an intermediate node, costing up to 2× capacity) so no per-packet arbiter is needed. It cuts CDR from µs to sub-ns via phase caching + ns time sync.'
+      tag: 'Sirius · SIGCOMM 2020',
+      prompt: 'How does Sirius eliminate the per-packet optical switch arbiter (Q8)?',
+      answer: 'It runs a scheduler-less static round-robin cyclic schedule paired with Valiant Load Balancing (VLB, buffering electrically at an intermediate node, costing up to 2× capacity).'
+    },
+    {
+      id: 'w3.fact.sirius-cdr.01',
+      weekId: 'w3',
+      type: 'qa',
+      tag: 'Sirius · SIGCOMM 2020',
+      prompt: 'How does Sirius cut clock-data recovery (CDR) from µs to sub-ns for its 3.84 ns guardband?',
+      answer: 'Using phase caching (remembering each transmitter\'s clock phase) combined with nanosecond-level network time synchronization.'
     },
     {
       id: 'w3.calc.w3-variant.01',
@@ -472,7 +488,7 @@ export const week3 = {
       generator: (seed) => {
         const v = generateW3Variant(seed);
         return {
-          prompt: `(a) Calculate the low-frequency resistance of a ${v.wire.lengthCm} cm Intel 45nm ${v.wire.layer.id} wire (t=${v.wire.layer.tNm} nm, w=${v.wire.layer.wNm} nm, ρ=1.68×10⁻⁸ Ω·m). (b) Calculate LVDS power for V_sw = ${v.lvds.swingMv} mV across R_diff = 100 Ω.`,
+          prompt: `(a) Low-freq R of ${v.wire.lengthCm} cm Intel 45nm ${v.wire.layer.id} wire (t=${v.wire.layer.tNm} nm, w=${v.wire.layer.wNm} nm, ρ=1.68×10⁻⁸ Ω·m). (b) LVDS power for V_sw = ${v.lvds.swingMv} mV across 100 Ω.`,
           steps: [
             `(a) A = ${v.wire.layer.tNm}×10⁻⁹ × ${v.wire.layer.wNm}×10⁻⁹ = ${v.wire.areaM2.toExponential(3)} m²`,
             `(a) R = (1.68×10⁻⁸ × ${v.wire.lengthM}) / ${v.wire.areaM2.toExponential(3)} = ${(v.wire.resistanceOhm / 1000).toFixed(2)} kΩ`,
@@ -485,26 +501,33 @@ export const week3 = {
       id: 'w3.draw.opt-arb.01',
       weekId: 'w3',
       type: 'blank-page',
-      tag: 'Blank-Page Draw · Q8 (Slides 44–46)',
-      prompt: 'Draw the block diagram of an optical switching network showing edge electrical FIFO buffers, E-O / O-E converters, the optical fabric, and the electrical arbiter/control loop, and explain why this architecture is required.',
+      tag: 'Blank-Page Draw · Q8',
+      prompt: 'Draw the optical switching network block diagram (edge electrical FIFOs, E-O/O-E, optical fabric, electrical arbiter).',
       rubric: [
-        'Electrical FIFO queues placed BEFORE E-O converters at inputs (buffering stays electronic)',
+        'Electrical FIFO buffers sit BEFORE E-O converters at inputs',
         'Optical switch fabric has zero internal RAM',
-        'Control/request path from input FIFOs to electrical Arbiter → configures optical switch + grants Tx',
-        'Notes Arbitration Latency overhead and lack of practical optical memory'
+        'Request/grant control loop between input FIFOs, electrical Arbiter, and optical switch'
       ]
+    },
+    {
+      id: 'w3.fact.opt-arb-why.01',
+      weekId: 'w3',
+      type: 'qa',
+      tag: 'Optical Switching · Q8',
+      prompt: 'Why must optical switching networks keep packet buffers and arbitration in electronics at the edge?',
+      answer: 'Practical random-access optical memory (RAM) does not exist, so packets must buffer in electrical FIFOs while an electrical arbiter resolves contention and configures the optical fabric.'
     },
     {
       id: 'w3.cmp.elec-opt.01',
       weekId: 'w3',
       type: 'compare',
       tag: 'Compare · Slides 12–24, 55',
-      prompt: 'Compare On-Chip Electrical Wires, PCB Transmission Lines, and Optical Interconnects.',
-      headers: ['Property', 'On-Chip RC Wire', 'PCB Transmission Line', 'Optical Interconnect'],
+      prompt: 'Compare On-Chip RC Wires, PCB Transmission Lines, and Optical Interconnects.',
+      headers: ['Property', 'On-Chip RC', 'PCB Line', 'Optical'],
       rows: [
-        ['Bandwidth Limit', 'RC delay ∝ L²', 'Skin effect (√f) & dielectric loss', 'Modulator/Rx electronics speed'],
-        ['Power Law', 'P = α · f_b · C · V_s²', 'P = V_sw² / (2Z₀) (LVDS)', 'Laser efficiency (10–50%) + modulator'],
-        ['Multiplexing', 'SDM only', 'SDM only', 'SDM + WDM (wavelengths) + TDM']
+        ['BW Limit', 'RC delay ∝ L²', 'Skin effect (√f) + dielectric', 'Modulator/Rx speed'],
+        ['Power Law', 'α · f_b · C · V_s²', 'V_sw² / (2Z₀) (LVDS)', 'Laser eff. + modulator'],
+        ['Multiplexing', 'SDM only', 'SDM only', 'SDM + WDM + TDM']
       ]
     },
     {
@@ -512,32 +535,72 @@ export const week3 = {
       weekId: 'w3',
       type: 'qa',
       tag: 'Skin Effect · Slide 12',
-      prompt: 'Write the skin depth formula δ and explain why PCB transmission lines suffer frequency-dependent loss at multi-Gb/s rates.',
-      answer: 'δ = √(ρ / (π · f · μ₀)). As frequency f rises, current crowds into a thinner outer shell δ, shrinking effective conductor cross-sectional area and raising resistance R ∝ √f.'
+      prompt: 'Write the skin depth formula δ and state how wire resistance R scales with frequency f.',
+      answer: 'δ = √(ρ / (π · f · μ₀)). As f rises, current crowds into outer thickness δ, shrinking effective area and raising resistance R ∝ √f.'
     },
     {
       id: 'w3.fact.optical-switches.01',
       weekId: 'w3',
       type: 'qa',
-      tag: 'Optical Switches · Slides 40–42',
-      prompt: 'Compare SOA gates, Mach-Zehnder Interferometers (MZIs), Micro-ring resonators, and AWGs.',
-      answer: 'SOA gates: fast ns switching & optical gain (overcomes split loss) but adds noise. MZI: 1×2 interference switch (~1 dB/stage). Micro-ring: tiny µm wavelength-selective deflection switch (~1.5 dB drop loss). AWG: passive device combining/splitting ~100 wavelengths.'
+      tag: 'Optical Devices · Slide 40',
+      prompt: 'What are the key pros and cons of SOA (Semiconductor Optical Amplifier) gates?',
+      answer: 'Pros: fast nanosecond switching and built-in optical gain (overcomes split loss). Con: adds optical noise (ASE).'
+    },
+    {
+      id: 'w3.fact.mzi.01',
+      weekId: 'w3',
+      type: 'qa',
+      tag: 'Optical Devices · Slide 41',
+      prompt: 'How does a Mach-Zehnder Interferometer (MZI) switch work, and what is its typical insertion loss?',
+      answer: 'A 1×2 interference switch that shifts phase in one arm to route light between outputs; ~1 dB loss per stage.'
+    },
+    {
+      id: 'w3.fact.microring.01',
+      weekId: 'w3',
+      type: 'qa',
+      tag: 'Optical Devices · Slide 41',
+      prompt: 'What is a Micro-ring resonator switch?',
+      answer: 'A tiny µm-scale wavelength-selective deflection switch (~1.5 dB drop loss) that couples a specific resonant wavelength onto a drop waveguide.'
+    },
+    {
+      id: 'w3.fact.awg.01',
+      weekId: 'w3',
+      type: 'qa',
+      tag: 'Optical Devices · Slide 42',
+      prompt: 'What does an Arrayed Waveguide Grating (AWG) do?',
+      answer: 'A passive optical multiplexer/demultiplexer that routes/splits ~100 wavelengths simultaneously based on wavelength (zero power needed to switch).'
     },
     {
       id: 'w3.fact.jupiter.01',
       weekId: 'w3',
       type: 'qa',
-      tag: 'Paper · Jupiter Evolving',
-      prompt: 'What architectural shift did Google\'s Jupiter Evolving make, and what production gains did it achieve?',
-      answer: 'Replaced the rigid electrical Clos spine tier with a MEMS Optical Circuit Switch (OCS) layer creating a direct-connect topology between aggregation blocks, dynamically reconfigured by centralized SDN. Delivered 5× capacity, 30% lower CapEx, and 41% lower power.'
+      tag: 'Jupiter Evolving · Google',
+      prompt: 'What architectural change did Google\'s Jupiter Evolving make to its Clos spine?',
+      answer: 'Replaced the rigid electrical spine tier with a 3D-MEMS Optical Circuit Switch (OCS) layer forming a dynamically reconfigurable direct-connect topology between aggregation blocks.'
+    },
+    {
+      id: 'w3.fact.jupiter.02',
+      weekId: 'w3',
+      type: 'qa',
+      tag: 'Jupiter Evolving · Google',
+      prompt: 'What production gains did Google report from Jupiter Evolving\'s MEMS OCS fabric?',
+      answer: '5× network capacity, 30% lower CapEx, and 41% lower power consumption.'
     },
     {
       id: 'w3.fact.bga-pins.01',
       weekId: 'w3',
       type: 'qa',
       tag: 'Pin Limits · Slide 29',
-      prompt: 'Why is BGA chip pin count a severe bandwidth bottleneck for electrical switches?',
-      answer: 'BGA packages max out around ~6,000 pins, over half go to power/ground, and each bidirectional differential data lane consumes 4 pins — capping chip escape bandwidth (motivating co-packaged optics / WDM).'
+      prompt: 'Why does BGA chip pin count bottleneck electrical switches?',
+      answer: 'BGA packages max out at ~6,000 pins, over half go to power/ground, and each bidirectional differential lane uses 4 pins — capping chip escape bandwidth.'
+    },
+    {
+      id: 'w3.fact.lvds-formula.01',
+      weekId: 'w3',
+      type: 'qa',
+      tag: 'Formula · Q6',
+      prompt: 'Write the LVDS link power formula for differential swing V_sw across load R_diff (or 2Z₀).',
+      answer: 'P = V_sw² / R_diff = V_sw² / (2Z₀). (For V_sw = 350 mV, R_diff = 100 Ω → P = 1.225 mW.)'
     }
   ]
 };

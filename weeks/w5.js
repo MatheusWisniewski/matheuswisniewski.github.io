@@ -244,12 +244,12 @@ export const week5 = {
       weekId: 'w5',
       type: 'compare',
       tag: 'Compare · Slides 29–31',
-      prompt: 'Compare Type 1 (Bare-Metal) vs. Type 2 (Hosted) Hypervisors using the slide examples.',
+      prompt: 'Compare Type 1 (Bare-Metal) vs. Type 2 (Hosted) Hypervisors.',
       headers: ['Dimension', 'Type 1 (Bare-Metal)', 'Type 2 (Hosted)'],
       rows: [
-        ['Placement', 'Runs directly on bare metal (is the machine\'s kernel)', 'Runs on top of a Host OS; all VM work passes through Host OS'],
-        ['Slide Examples', 'Xen, VMware vSphere (Slide 30)', 'Oracle VirtualBox, VMware Player (Slide 31)'],
-        ['Trade-Off', 'Higher efficiency & direct hardware control', 'Reuses Host OS drivers; extra Host OS layer overhead']
+        ['Placement', 'Runs directly on hardware', 'Runs atop a Host OS'],
+        ['Slide Examples', 'Xen, VMware vSphere', 'Oracle VirtualBox, VMware Player'],
+        ['Trade-Off', 'Higher efficiency & direct control', 'Reuses Host OS drivers; extra layer']
       ]
     },
     {
@@ -257,12 +257,12 @@ export const week5 = {
       weekId: 'w5',
       type: 'compare',
       tag: 'Compare · Slide 22',
-      prompt: 'Compare the 3 types of Virtual Machines defined in the slides (System VM, Process VM, Application VM).',
-      headers: ['VM Type', 'Scope / Abstraction', 'Example'],
+      prompt: 'Compare System VM, Process VM, and Application VM.',
+      headers: ['VM Type', 'Abstraction', 'Example'],
       rows: [
-        ['System VM', 'Complete virtual computer running its own full Guest OS', 'Xen, VMware vSphere, VirtualBox'],
-        ['Process VM', 'Virtualizes a single process execution environment atop an OS', 'OS process abstraction / Wine'],
-        ['Application VM', 'Platform-independent runtime executing bytecode for apps', 'Java Virtual Machine (JVM)']
+        ['System VM', 'Full virtual machine running Guest OS', 'Xen, vSphere, VirtualBox'],
+        ['Process VM', 'Single process environment atop OS', 'OS process / Wine'],
+        ['Application VM', 'Bytecode runtime for apps', 'Java Virtual Machine (JVM)']
       ]
     },
     {
@@ -270,49 +270,77 @@ export const week5 = {
       weekId: 'w5',
       type: 'compare',
       tag: 'Compare · Slides 27–28',
-      prompt: 'Compare Binary Translation vs. Paravirtualization for solving the x86 virtualization problem.',
+      prompt: 'Compare Binary Translation vs. Paravirtualization on x86.',
       headers: ['Property', 'Binary Translation', 'Paravirtualization'],
       rows: [
-        ['Guest OS Modification', 'None (runs unmodified OS binaries)', 'Required (Guest OS source patched for hypercalls)'],
-        ['Mechanism', 'Dynamically scans, rewrites & caches basic blocks', 'Guest OS invokes explicit hypercalls to VMM'],
-        ['Performance', 'Caches translated blocks → near-native speed', 'Low overhead; no runtime translation']
+        ['Guest OS Changes', 'None (unmodified OS)', 'Required (patched for hypercalls)'],
+        ['Mechanism', 'Scans, rewrites & caches basic blocks', 'Guest OS calls VMM via hypercalls'],
+        ['Speed', 'Near-native via block caching', 'Low overhead; no runtime translation']
       ]
     },
     {
       id: 'w5.draw.rings.01',
       weekId: 'w5',
       type: 'blank-page',
-      tag: 'Blank-Page Draw · Slides 24–31',
-      prompt: 'Draw side-by-side diagrams of Type 1 vs. Type 2 hypervisor stacks and label all 4 x86 protection rings (Ring 0–Ring 3) for Trap-and-Emulate.',
+      tag: 'Blank-Page Draw · Slides 24–25',
+      prompt: 'Draw the 4 x86 protection rings (Ring 0–Ring 3) for Trap-and-Emulate virtualization.',
       rubric: [
-        'Type 1: Hardware → VMM (Ring 0) → Guest OS Kernel (Ring 1) → Guest Drivers (Ring 2) → Guest Apps (Ring 3)',
-        'Type 2: Hardware → Host OS → Type 2 VMM → Guest OS → Guest Apps (all work passes through Host OS)',
-        'Notes POPF pops EFLAGS but silently ignores Interrupt Flag (IF) outside Ring 0 without trapping'
+        'Ring 0: VMM / Hypervisor (highest privilege)',
+        'Ring 1: Guest OS Kernel (deprivileged)',
+        'Ring 2: Guest Device Drivers · Ring 3: Guest User Apps'
+      ]
+    },
+    {
+      id: 'w5.draw.hypervisor-stacks.01',
+      weekId: 'w5',
+      type: 'blank-page',
+      tag: 'Blank-Page Draw · Slides 29–31',
+      prompt: 'Draw side-by-side stacks for Type 1 (Bare-Metal) vs. Type 2 (Hosted) hypervisors.',
+      rubric: [
+        'Type 1: Hardware → Type 1 VMM → Guest OS → Guest Apps',
+        'Type 2: Hardware → Host OS → Type 2 VMM → Guest OS → Guest Apps',
+        'Notes all Type 2 VM I/O passes through Host OS'
       ]
     },
     {
       id: 'w5.fact.vmm-duties.01',
       weekId: 'w5',
       type: 'qa',
-      tag: 'VMM & Memory · Slide 32',
-      prompt: 'What are the 4 core duties of a VMM in virtualizing CPU and memory, and how do Shadow Page Tables work?',
-      answer: 'The VMM (1) traps privileged guest instructions, (2) dispatches hardware interrupts to the right guest, (3) schedules VMs onto physical CPUs, and (4) virtualizes memory by maintaining a Shadow Page Table per guest (mapping Guest Virtual → Host Physical addresses directly for the hardware MMU).'
+      tag: 'VMM · Slide 32',
+      prompt: 'What are the 4 core duties of a Virtual Machine Monitor (VMM)?',
+      answer: '1. Trap & emulate privileged guest instructions, 2. Dispatch hardware interrupts to the right guest, 3. Schedule VMs on physical CPUs, 4. Virtualize memory.'
+    },
+    {
+      id: 'w5.fact.shadow-pt.01',
+      weekId: 'w5',
+      type: 'qa',
+      tag: 'Memory Virt · Slide 32',
+      prompt: 'What does a VMM Shadow Page Table map, and why is it needed?',
+      answer: 'It maps Guest Virtual Addresses directly to Host Physical Addresses so the hardware MMU can translate addresses without the guest OS seeing real machine frames.'
     },
     {
       id: 'w5.fact.popf.01',
       weekId: 'w5',
       type: 'qa',
       tag: 'x86 Problem · Slide 26',
-      prompt: 'What is the x86 "sensitive but not privileged" instruction problem, and what does POPF do outside Ring 0?',
-      answer: 'Sensitive non-privileged instructions behave differently outside Ring 0 without trapping. Specifically, POPF still pops EFLAGS in Ring 1, but silently ignores changes to the Interrupt Flag (IF) and never traps to the VMM.'
+      prompt: 'What is the x86 "sensitive but not privileged" instruction problem?',
+      answer: 'Certain instructions change or read critical system state (sensitive) yet do NOT trap to Ring 0 when executed in Ring 1 (not privileged), breaking pure Trap-and-Emulate.'
+    },
+    {
+      id: 'w5.fact.popf.02',
+      weekId: 'w5',
+      type: 'qa',
+      tag: 'x86 Problem · Slide 26',
+      prompt: 'What happens when a Guest OS runs POPF in x86 Ring 1?',
+      answer: 'POPF pops EFLAGS without trapping to the VMM, but silently ignores changes to the Interrupt Flag (IF) — leaving the Guest OS unaware its interrupt state was not updated.'
     },
     {
       id: 'w5.fact.cloud-benefits.01',
       weekId: 'w5',
       type: 'qa',
       tag: 'Cloud Drivers · Slide 33',
-      prompt: 'State the 4 reasons virtualization is important for Cloud systems (Slide 33).',
-      answer: '1. Independence (independent development/management of services), 2. System security (strong isolation between tenants), 3. Performance control (resource partitioning), 4. Performance reliability (migrating VMs off overloaded/failing hosts).'
+      prompt: 'State the 4 reasons virtualization is essential for Cloud systems (Slide 33).',
+      answer: '1. Independence (separate service management), 2. System security (tenant isolation), 3. Performance control (resource partitioning), 4. Performance reliability (migrating VMs off failing/overloaded hosts).'
     }
   ]
 };

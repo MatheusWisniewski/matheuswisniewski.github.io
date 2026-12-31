@@ -379,26 +379,33 @@ export const week7 = {
       weekId: 'w7',
       type: 'compare',
       tag: 'Compare · Slides 17–20',
-      prompt: 'Compare the 3 caching architectures: At-the-Side, Embedded, and In-Front.',
-      headers: ['Setup', 'Placement', 'Key Characteristic'],
+      prompt: 'Compare At-the-Side, Embedded, and In-Front caching architectures.',
+      headers: ['Setup', 'Placement', 'Key Behavior'],
       rows: [
-        ['At-the-Side (Cache-Aside)', 'Beside the system element / app', 'App explicitly queries cache; on miss fetches backend & populates cache'],
-        ['Embedded', 'Inside the system element itself', 'Managed internally (e.g., DB buffer pool, CPU L1/L2 cache)'],
-        ['In-Front (Proxy / CDN)', 'Directly in front of backend', 'Exposes the exact same API/interface; transparent to caller']
+        ['At-the-Side', 'Beside the app', 'App explicitly queries cache; on miss fetches backend & populates'],
+        ['Embedded', 'Inside the component', 'Managed internally (DB buffer pool, CPU L1/L2)'],
+        ['In-Front (Proxy)', 'In front of backend', 'Exposes same API; transparent to caller (CDN/reverse proxy)']
       ]
     },
     {
       id: 'w7.draw.lru-dll.01',
       weekId: 'w7',
       type: 'blank-page',
-      tag: 'Blank-Page Draw · Slides 44–47',
-      prompt: 'Draw the O(1) LRU cache data structure showing both the Hash Map and the Doubly-Linked List, and trace what pointers change on (a) a Cache Hit and (b) a Cache Miss when full.',
+      tag: 'Blank-Page Draw · Slides 44–45',
+      prompt: 'Draw the O(1) LRU cache data structure combining a Hash Map and a Doubly-Linked List.',
       rubric: [
-        'Hash Map mapping keys → Doubly-Linked List node pointers (O(1) lookup)',
+        'Hash Map mapping keys → pointers to Doubly-Linked List nodes (O(1) lookup)',
         'Doubly-Linked List ordered from Most Recently Used (head) to Least Recently Used (tail)',
-        'On Hit: unlink node & move to MRU head in O(1)',
-        'On Full Miss: remove LRU tail node + delete its hash entry, insert new node at MRU head in O(1)'
+        'Head and Tail pointers maintained for O(1) promote/evict'
       ]
+    },
+    {
+      id: 'w7.fact.lru-ops.01',
+      weekId: 'w7',
+      type: 'qa',
+      tag: 'LRU Ops · Slides 46–47',
+      prompt: 'In an O(1) LRU cache, what happens on (a) a Cache Hit and (b) a Cache Miss when full?',
+      answer: 'Hit: look up node in Hash Map, unlink it, and move it to the MRU head. Full Miss: remove the LRU tail node, delete its Hash Map key, and insert the new node at MRU head.'
     },
     {
       id: 'w7.cmp.fifo-lru-lfu.01',
@@ -406,36 +413,60 @@ export const week7 = {
       type: 'compare',
       tag: 'Compare · Slides 40–47',
       prompt: 'Compare FIFO, LRU, and LFU cache eviction policies.',
-      headers: ['Policy', 'Victim Evicted', 'Key Trade-Off'],
+      headers: ['Policy', 'Evicts', 'Key Trade-Off'],
       rows: [
-        ['FIFO', 'Oldest inserted item', 'Simple queue, ignores recency; can suffer Belady\'s anomaly'],
-        ['LRU', 'Least Recently Used item', 'Exploits temporal locality; O(1) via Hash Map + DLL; vulnerable to scans'],
-        ['LFU', 'Least Frequently Used item', 'Keeps long-term hot items; slow to adapt when popularity shifts']
+        ['FIFO', 'Oldest inserted', 'Simple queue; can suffer Belady\'s anomaly'],
+        ['LRU', 'Least Recently Used', 'Exploits temporal locality; vulnerable to scans'],
+        ['LFU', 'Least Frequently Used', 'Keeps hot items; slow to adapt to popularity shifts']
       ]
+    },
+    {
+      id: 'w7.fact.belady.01',
+      weekId: 'w7',
+      type: 'qa',
+      tag: 'Eviction · Slide 41',
+      prompt: 'What is Belady\'s anomaly, and which policy exhibits it?',
+      answer: 'Increasing cache capacity actually causes MORE cache misses on certain traces. FIFO can suffer Belady\'s anomaly (LRU does not, because it has the stack property).'
     },
     {
       id: 'w7.fact.benefits.01',
       weekId: 'w7',
       type: 'qa',
       tag: 'Benefits · Slide 13',
-      prompt: 'State all 5 benefits of caching highlighted on Slide 13.',
-      answer: '1. Improve application performance (RAM >> disk/SSD), 2. Increase read throughput / IOPS, 3. Reduce load on backend systems, 4. Reduce overall system cost, 5. Predictable performance during traffic spikes.'
+      prompt: 'State the 5 benefits of caching highlighted on Slide 13.',
+      answer: '1. Faster app performance (RAM >> disk/SSD), 2. Higher read throughput/IOPS, 3. Lower backend load, 4. Lower total system cost, 5. Predictable latency during spikes.'
     },
     {
       id: 'w7.fact.consistency.01',
       weekId: 'w7',
       type: 'qa',
-      tag: 'Consistency · Caching Slides',
-      prompt: 'What is cache staleness / consistency, and how do TTL and explicit invalidation address it?',
-      answer: 'When backend data updates, cached copies become stale. TTL (Time-To-Live) automatically expires entries after a fixed window (bounded staleness); explicit invalidation/purging removes or updates cached keys immediately on writes (stronger freshness, higher coordination overhead).'
+      tag: 'Consistency · Caching',
+      prompt: 'Compare TTL vs. explicit invalidation for handling cache staleness.',
+      answer: 'TTL auto-expires keys after a fixed window (simple, bounded staleness); explicit invalidation purges/updates keys immediately on writes (stronger freshness, higher coordination cost).'
     },
     {
       id: 'w7.fact.admission.01',
       weekId: 'w7',
       type: 'qa',
-      tag: 'CDN Admission · Slides 66–67',
-      prompt: 'Why are cache admission policies critical in distributed CDNs, and compare Leave Copy Everywhere, Random (1 node), Probabilistic, and Centrality/Closeness.',
-      answer: 'When content population >> cache size, admitting every request thrashes caches. LCE caches at every hop (high redundancy); Random caches once at 1 random node along the path; Probabilistic admits with probability p; Centrality/Closeness places copies at central hubs or closest edge PoPs.'
+      tag: 'CDN Admission · Slide 66',
+      prompt: 'Why are cache admission policies needed in distributed CDNs?',
+      answer: 'When the content population is much larger than cache capacity (long tail / one-hit wonders), admitting every request thrashes the cache and evicts genuinely hot items.'
+    },
+    {
+      id: 'w7.fact.admission-lce-rand.01',
+      weekId: 'w7',
+      type: 'qa',
+      tag: 'CDN Admission · Slide 67',
+      prompt: 'Compare Leave Copy Everywhere (LCE) vs. Random (1-node) CDN admission.',
+      answer: 'LCE caches an object at every hop along the delivery path (high redundancy, wastes space); Random caches it at just 1 randomly chosen node along the path.'
+    },
+    {
+      id: 'w7.fact.admission-prob-cent.01',
+      weekId: 'w7',
+      type: 'qa',
+      tag: 'CDN Admission · Slide 67',
+      prompt: 'How do Probabilistic and Centrality/Closeness CDN admission policies decide where to cache?',
+      answer: 'Probabilistic admits each object with probability p (filtering one-hit wonders); Centrality/Closeness places copies at topologically central hubs or edge PoPs closest to users.'
     }
   ]
 };

@@ -225,37 +225,77 @@ export const week6 = {
       weekId: 'w6',
       type: 'compare',
       tag: 'Compare · Slides 34–43',
-      prompt: 'Compare Standard VMs, Linux Containers, and Unikernels across kernel sharing, density/footprint, and isolation.',
-      headers: ['Dimension', 'Standard VM', 'Linux Container', 'Unikernel (MirageOS)'],
+      prompt: 'Compare Standard VMs, Linux Containers, and Unikernels.',
+      headers: ['Dimension', 'Standard VM', 'Container', 'Unikernel'],
       rows: [
-        ['OS Kernel', 'Full separate Guest OS per VM', 'Shared Host Linux kernel', 'Minimal single-app LibOS (libc/netfront)'],
-        ['Footprint & Density', 'GBs · 10s / server · slow boot', 'MBs · 100s / server · fast boot', 'Few MBs (480KB–3.4MB) · 1K–10K / server'],
-        ['Isolation', 'Strong (Hypervisor boundary)', 'Weaker (shared host kernel)', 'Strong (Hypervisor + tiny attack surface)']
+        ['OS Kernel', 'Full Guest OS', 'Shared Host Linux', 'Minimal single-app LibOS'],
+        ['Density', 'GBs · 10s / server', 'MBs · 100s / server', 'Few MBs · 1K–10K / server'],
+        ['Isolation', 'Strong (Hypervisor)', 'Weaker (shared kernel)', 'Strong (Hypervisor + tiny surface)']
       ]
     },
     {
       id: 'w6.fact.migration.01',
       weekId: 'w6',
       type: 'qa',
-      tag: 'VM Migration · Slides 44–45',
-      prompt: 'State the slide reasons for VM migration, the 3 goals of live VM migration, and why migrating a whole VM is easier than migrating an individual OS process.',
-      answer: 'Reasons (Slide 44): server overload (load balancing) and maintenance (HDD/OS upgrades). Goals (Slide 45): transparent to running services while preserving connectivity, black-box migration (OS-agnostic), and minimal downtime/duration. Migrating a whole VM avoids untangling host-kernel process dependencies (open sockets/file descriptors).'
+      tag: 'VM Migration · Slide 44',
+      prompt: 'What are the 2 primary reasons for migrating VMs in a data centre (Slide 44)?',
+      answer: '1. Server overload (dynamic load balancing), and 2. Planned maintenance (hardware/HDD/OS upgrades without killing workloads).'
+    },
+    {
+      id: 'w6.fact.migration-goals.01',
+      weekId: 'w6',
+      type: 'qa',
+      tag: 'VM Migration · Slide 45',
+      prompt: 'What are the 3 goals of live VM migration (Slide 45)?',
+      answer: '1. Transparent to running services (preserves network connectivity), 2. Black-box / OS-agnostic, 3. Minimal downtime and total migration duration.'
+    },
+    {
+      id: 'w6.fact.migration-why-vm.01',
+      weekId: 'w6',
+      type: 'qa',
+      tag: 'VM Migration · Slide 45',
+      prompt: 'Why is migrating a whole VM easier than migrating a single OS process?',
+      answer: 'A whole VM encapsulates its entire OS state, avoiding the need to untangle host-kernel process dependencies (open sockets, file descriptors, IPC, PIDs).'
     },
     {
       id: 'w6.fact.unikernel.01',
       weekId: 'w6',
       type: 'qa',
-      tag: 'Unikernels · Slides 39–43',
-      prompt: 'What is a Unikernel (give the slide example & library stack) and why does it suit edge computing?',
-      answer: 'A Unikernel (e.g., MirageOS on Xen/KVM) compiles a single app with only the minimal libraries it uses (e.g., Nginx + libssl + libc + netfront + blkfront; Daytime = 480 KB disk / 3.4 MB RAM), giving hypervisor isolation, 1K–10K guests/server, and ms boot times for Mobile Edge Cloud.'
+      tag: 'Unikernels · Slides 39–41',
+      prompt: 'What is a Unikernel (give the slide example & typical library stack)?',
+      answer: 'A single-purpose image (e.g., MirageOS on Xen/KVM) compiling an app with only the minimal libraries it needs (e.g., Nginx + libssl + libc + netfront + blkfront).'
+    },
+    {
+      id: 'w6.fact.unikernel-edge.01',
+      weekId: 'w6',
+      type: 'qa',
+      tag: 'Unikernels · Slides 42–43',
+      prompt: 'Why do Unikernels suit Mobile Edge Cloud (give slide footprint/density numbers)?',
+      answer: 'Tiny footprint (Daytime = 480 KB disk / 3.4 MB RAM), millisecond boot times, 1K–10K guests per server, and strong hypervisor isolation.'
     },
     {
       id: 'w6.fact.docker-k8s.01',
       weekId: 'w6',
       type: 'qa',
-      tag: 'Containers · Slides 36–38',
-      prompt: 'Distinguish Linux namespaces vs. cgroups, what containers do NOT isolate, and Docker vs. Kubernetes.',
-      answer: 'Namespaces isolate visibility (PID, network, user-ID); cgroups enforce resource limits/accounting (CPU, RAM). Containers share the Host Linux kernel (so kernel vulnerabilities are NOT isolated). Docker builds/runs individual containers; Kubernetes orchestrates fleets across clusters.'
+      tag: 'Containers · Slide 36',
+      prompt: 'Distinguish Linux namespaces vs. cgroups in container isolation.',
+      answer: 'Namespaces isolate visibility (PIDs, network stack, user IDs, mount points); cgroups enforce resource limits and accounting (CPU, RAM, I/O).'
+    },
+    {
+      id: 'w6.fact.container-risk.01',
+      weekId: 'w6',
+      type: 'qa',
+      tag: 'Containers · Slide 37',
+      prompt: 'What do Linux containers NOT isolate compared to VMs?',
+      answer: 'They share the Host Linux kernel — so a host-kernel vulnerability or panic can affect all containers on that server.'
+    },
+    {
+      id: 'w6.fact.docker-vs-k8s.01',
+      weekId: 'w6',
+      type: 'qa',
+      tag: 'Containers · Slide 38',
+      prompt: 'What is the difference between Docker and Kubernetes?',
+      answer: 'Docker packages, builds, and runs individual containers on a host; Kubernetes orchestrates, schedules, scales, and heals container fleets across a cluster.'
     }
   ]
 };

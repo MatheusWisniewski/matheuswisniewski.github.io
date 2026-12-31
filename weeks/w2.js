@@ -1138,13 +1138,28 @@ export const week2 = {
       weekId: 'w2',
       type: 'blank-page',
       tag: 'Blank-Page Draw · Q3',
-      prompt: 'On paper (or iPad Notes), draw a 3-stage 1000×1000 digital cross-connect with 10:1 concentration, label each stage\'s block count & dimensions, and write both the cross-point count and Lee blocking probability formula.',
+      prompt: 'Draw a 3-stage 1000×1000 Clos cross-connect with 10:1 concentration and label each stage\'s block count & dimensions.',
       rubric: [
-        'Stage 1: 10 primary switches of size 100×10; Stage 2: 10 center switches of size 10×10; Stage 3: 10 tertiary switches of size 10×100',
-        'Every primary switch connects to every center switch, and every center switch connects to every tertiary switch',
-        'Cross-points = 2Nk + k(N/n)² = 10(100×10) + 10(10×10) + 10(10×100) = 21,000',
-        'Lee Blocking Prob: P_B = (1 − (1 − p)²)ᵏ → at p=0.5, k=10: 5.63%; at k=100: 3.21×10⁻¹³'
+        'Stage 1: 10 primary blocks of size 100×10',
+        'Stage 2: 10 center blocks of size 10×10',
+        'Stage 3: 10 tertiary blocks of size 10×100 (full mesh between adjacent stages)'
       ]
+    },
+    {
+      id: 'w2.fact.clos-xpts.01',
+      weekId: 'w2',
+      type: 'qa',
+      tag: 'Formula · Q3 Clos',
+      prompt: 'Write the total cross-point formula for a 3-stage N×N Clos switch (primary size n×k) and its value for N=1000, n=100, k=10.',
+      answer: 'Cross-points = 2Nk + k(N/n)². For N=1000, n=100, k=10: 2(1000)(10) + 10(10)² = 21,000 cross-points.'
+    },
+    {
+      id: 'w2.fact.clos-lee.01',
+      weekId: 'w2',
+      type: 'qa',
+      tag: 'Formula · Q3 Clos',
+      prompt: 'Write the Lee blocking probability formula for a 3-stage Clos switch with k center switches and link occupancy p.',
+      answer: 'P_B = (1 − (1 − p)²)ᵏ. Example at p = 0.5: k = 10 gives 5.63%; k = 100 gives 3.21×10⁻¹³.'
     },
     {
       id: 'w2.calc.clos-variant.01',
@@ -1155,7 +1170,7 @@ export const week2 = {
         const v = generateQ3Variant(seed);
         const r = v.result;
         return {
-          prompt: `A 3-stage ${r.N}×${r.N} Clos cross-connect uses primary switches with n = ${r.n} inputs and k = ${r.k} center-stage switches. Calculate (a) total cross-points, and (b) Lee blocking probability at internal link occupancy p = ${r.occupancyP}.`,
+          prompt: `3-stage ${r.N}×${r.N} Clos with n = ${r.n}, k = ${r.k}, occupancy p = ${r.occupancyP}. Find cross-points and Lee P_B.`,
           steps: [
             `Outer blocks r = N / n = ${r.N} / ${r.n} = ${r.r}`,
             `Cross-points = 2Nk + k(N/n)² = 2(${r.N})(${r.k}) + ${r.k}(${r.r})² = ${r.totalXpts.toLocaleString()}`,
@@ -1169,38 +1184,70 @@ export const week2 = {
       id: 'w2.fact.clos-nb.01',
       weekId: 'w2',
       type: 'qa',
-      tag: 'Clos Theorem · Slides 11–13',
-      prompt: 'State the Clos conditions for strictly non-blocking vs. rearrangeably non-blocking 3-stage switches, and the optimal n that minimizes cross-points.',
-      answer: 'Strictly non-blocking: k ≥ 2n − 1 (worst case: n−1 busy inlets + n−1 busy outlets use 2n−2 separate center switches, so 1 extra guarantees a free path). Rearrangeably non-blocking: n ≤ k < 2n − 1. Optimal n minimizing strictly non-blocking cross-points: n = √(N / 2).'
+      tag: 'Clos Theorem · Slide 11',
+      prompt: 'What is the Clos condition for a strictly non-blocking 3-stage switch (and why)?',
+      answer: 'k ≥ 2n − 1. Worst case: n−1 busy inlets and n−1 busy outlets occupy 2n−2 distinct center switches, so 1 extra guarantees a free path.'
+    },
+    {
+      id: 'w2.fact.clos-rnb.01',
+      weekId: 'w2',
+      type: 'qa',
+      tag: 'Clos Theorem · Slide 12',
+      prompt: 'What is the Clos condition for a rearrangeably non-blocking 3-stage switch?',
+      answer: 'n ≤ k < 2n − 1 (any permutation can be routed if existing connections may be rerouted).'
+    },
+    {
+      id: 'w2.fact.clos-optn.01',
+      weekId: 'w2',
+      type: 'qa',
+      tag: 'Clos Theorem · Slide 13',
+      prompt: 'What optimal primary block size n minimizes cross-points in a strictly non-blocking N×N Clos switch?',
+      answer: 'n = √(N / 2).'
     },
     {
       id: 'w2.fact.spine-leaf.01',
       weekId: 'w2',
       type: 'qa',
-      tag: 'Spine-Leaf · Slides 14–15',
-      prompt: 'How does a Spine-Leaf topology relate to a 3-stage Clos network, and how do you compute its oversubscription ratio R?',
-      answer: 'Spine-Leaf is a 3-stage Clos network folded along the center stage and rotated 90° (Leaf = ToR switches, Spine = center switches; every Leaf connects to every Spine, giving equidistant rack-to-rack paths). Oversubscription R = C_downlink : C_uplink (e.g., 48×10G = 480G downlink vs. 4×40G = 160G uplink → R = 3:1).'
+      tag: 'Spine-Leaf · Slide 14',
+      prompt: 'How does a Spine-Leaf network relate to a 3-stage Clos topology?',
+      answer: 'It is a 3-stage Clos network folded along the center stage and rotated 90°: Leaf = ToR switches, Spine = center switches, full bipartite mesh giving equidistant rack-to-rack hops.'
+    },
+    {
+      id: 'w2.fact.oversub.01',
+      weekId: 'w2',
+      type: 'qa',
+      tag: 'Spine-Leaf · Slide 15',
+      prompt: 'How do you compute the oversubscription ratio R of a Spine-Leaf ToR switch?',
+      answer: 'R = C_downlink : C_uplink (e.g., 48×10G = 480G server downlinks vs. 4×40G = 160G spine uplinks → R = 3:1).'
     },
     {
       id: 'w2.cmp.sts-tst.01',
       weekId: 'w2',
       type: 'compare',
       tag: 'Compare · TDM Slides 22–25',
-      prompt: 'Compare S-T-S (Space-Time-Space) vs. T-S-T (Time-Space-Time) 3-stage TDM switches.',
+      prompt: 'Compare S-T-S vs. T-S-T 3-stage TDM switches.',
       headers: ['Property', 'S-T-S Switch', 'T-S-T Switch'],
       rows: [
-        ['Stage Structure', 'Space (N×k) → k Time (T×T) → Space (k×N)', 'N Time (T×T) → Space (N×N) → N Time (T×T)'],
-        ['Parallel Paths', 'k center time-switch links', 'T timeslots per TDM frame'],
-        ['Blocking Probability', '(1 − (1 − p)²)ᵏ', '(1 − (1 − p)²)ᵀ']
+        ['Stages', 'Space (N×k) → k Time (T×T) → Space (k×N)', 'N Time (T×T) → Space (N×N) → N Time (T×T)'],
+        ['Parallel Paths', 'k center time switches', 'T timeslots per TDM frame'],
+        ['Blocking P_B', '(1 − (1 − p)²)ᵏ', '(1 − (1 − p)²)ᵀ']
       ]
     },
     {
       id: 'w2.fact.tsi.01',
       weekId: 'w2',
       type: 'qa',
-      tag: 'TDM · Slides 19–21',
-      prompt: 'How does a Time Slot Interchanger (TSI / T-switch) work, and what is the blocking probability of a 2-stage TS or ST switch?',
-      answer: 'A TSI buffers incoming TDM frame slots into memory and reads them out in a remapped order (moving input slot x to output slot y). In a 2-stage TS or ST switch, a connection blocks whenever the single required output/internal timeslot is busy, so P_B = time-slot occupancy p.'
+      tag: 'TDM · Slide 19',
+      prompt: 'How does a Time Slot Interchanger (TSI / T-switch) work?',
+      answer: 'It writes incoming TDM frame timeslots into buffer memory and reads them out in a remapped order (moving input slot x to output slot y).'
+    },
+    {
+      id: 'w2.fact.ts-block.01',
+      weekId: 'w2',
+      type: 'qa',
+      tag: 'TDM · Slides 20–21',
+      prompt: 'What is the blocking probability of a 2-stage TS or ST TDM switch with slot occupancy p?',
+      answer: 'P_B = p (blocks whenever the single required output/internal timeslot is already busy).'
     },
     {
       id: 'w2.fact.benes.01',
@@ -1208,33 +1255,55 @@ export const week2 = {
       type: 'qa',
       tag: 'Benes · Slide 16',
       prompt: 'What is a Benes network and how many stages does an N-port Benes network have?',
-      answer: 'A Benes network is a recursive Clos network built entirely from 2×2 switch modules (rearrangeably non-blocking). For N = 2ᵐ ports, it has 2·log₂(N) − 1 stages (e.g., 5 stages for N = 8).'
+      answer: 'A recursive rearrangeably non-blocking Clos network built from 2×2 switches. For N = 2ᵐ ports, it has 2·log₂(N) − 1 stages (e.g., 5 stages for N = 8).'
     },
     {
       id: 'w2.draw.mesh-vs-4ary2cube.01',
       weekId: 'w2',
       type: 'blank-page',
       tag: 'Blank-Page Draw · Q4',
-      prompt: 'On paper (or iPad Notes), draw a 16-node 2D Mesh and a 4-ary 2-Cube, then write the formulas for Nodes, Diameter, and Bisection Bandwidth for both.',
+      prompt: 'Draw a 16-node 2D Mesh (4×4 grid) and indicate where wrap-around links turn it into a 4-ary 2-Cube (2D Torus).',
       rubric: [
-        '4×4 grid drawn clearly with N/S/E/W links (and optional curved wrap-around links noted for torus mod-k)',
-        '2D Mesh: N = n² = 16, Diameter = 2(√N − 1) = 6, Bisection BW = √N = 4',
-        '4-ary 2-Cube (Slide 19): N = kᵈ = 16, Diameter = d(k − 1) = 6, Bisection BW = kᵈ⁻¹ = 4',
-        'Notes torus wrap-around case: Diameter = d⌊k/2⌋ = 4, Bisection BW = 2kᵈ⁻¹ = 8'
+        '4×4 grid of 16 nodes with N/S/E/W neighbor links',
+        'Corner degree = 2, edge = 3, interior = 4 (Mesh)',
+        'Adding row/column wrap-around links makes every node uniform degree 4 (Torus)'
       ]
+    },
+    {
+      id: 'w2.fact.k-ary-d-cube.01',
+      weekId: 'w2',
+      type: 'qa',
+      tag: 'Formula · Q4 / Slide 19',
+      prompt: 'For a k-ary d-cube WITHOUT wrap-around (grid), what are N, Diameter, and Bisection Bandwidth?',
+      answer: 'N = kᵈ · Diameter = d(k − 1) · Bisection BW = kᵈ⁻¹. (For 4-ary 2-cube: N = 16, D = 6, B = 4.)'
+    },
+    {
+      id: 'w2.fact.torus-wrap.01',
+      weekId: 'w2',
+      type: 'qa',
+      tag: 'Formula · Q4 Torus',
+      prompt: 'For a k-ary d-cube WITH wrap-around (torus), what are Diameter and Bisection Bandwidth?',
+      answer: 'Diameter = d⌊k / 2⌋ (halved) · Bisection BW = 2kᵈ⁻¹ (doubled). (For 4×4 Torus: D = 4, B = 8.)'
     },
     {
       id: 'w2.draw.hypercube3d.01',
       weekId: 'w2',
       type: 'blank-page',
       tag: 'Blank-Page Draw · Slide 17',
-      prompt: 'Draw a 3D Hypercube (8 nodes) labeled with 3-bit Gray-code binary addresses so every adjacent pair differs in exactly 1 bit. Then compute the Hamming distance between 1100 and 0111.',
+      prompt: 'Draw a 3D Hypercube (8 nodes) labeled 000–111 so every adjacent pair differs in exactly 1 bit.',
       rubric: [
-        '8 vertices labeled 000 through 111 with 12 edges (degree 3 per node)',
-        'Every edge connects two vertices whose binary labels differ in exactly 1 bit',
-        'D_H(1100, 0111) = popcount(1100 ⊕ 0111) = popcount(1011) = 3 hops',
-        'Formulas: N = 2ᵈ, Diameter = d, Bisection BW = 2ᵈ⁻¹, Links = (2ᵈ · d)/2'
+        '8 vertices labeled 000 through 111 with 12 edges (degree 3)',
+        'Every edge connects two vertices differing in exactly 1 bit',
+        'N = 2ᵈ, Diameter = d, Bisection BW = 2ᵈ⁻¹'
       ]
+    },
+    {
+      id: 'w2.fact.hamming.01',
+      weekId: 'w2',
+      type: 'qa',
+      tag: 'Hypercube · Slide 17',
+      prompt: 'How do you find shortest-path hops in a Hypercube, and what is the distance between 1100 and 0111?',
+      answer: 'Shortest hops = Hamming distance = popcount(A ⊕ B). For 1100 ⊕ 0111 = 1011 → 3 hops.'
     },
     {
       id: 'w2.calc.topo-variant.01',
@@ -1245,7 +1314,7 @@ export const week2 = {
         const v = generateTopologyVariant(seed);
         const m = v.metrics;
         return {
-          prompt: `For a ${m.label} with N = ${m.nodes} nodes, calculate its Diameter, Bisection Bandwidth (in units of link BW), Max Degree, and Total Links (Cost).`,
+          prompt: `For a ${m.label} (N = ${m.nodes}), find Diameter, Bisection BW, Max Degree, and Total Links.`,
           steps: [
             `Nodes: ${m.formulas.nodes} = ${m.nodes}`,
             `Diameter: ${m.formulas.diameter} = ${m.diameter} hops`,
@@ -1260,13 +1329,13 @@ export const week2 = {
       weekId: 'w2',
       type: 'compare',
       tag: 'Compare · Slides 14–15',
-      prompt: 'Compare a 2D Mesh vs. a 2D Torus for N = n² nodes.',
-      headers: ['Metric', '2D Mesh', '2D Torus (Wrap-Around)'],
+      prompt: 'Compare 2D Mesh vs. 2D Torus for N = n² nodes.',
+      headers: ['Metric', '2D Mesh', '2D Torus'],
       rows: [
-        ['Diameter', '2(√N − 1)', '√N (for even n) — half the hops'],
-        ['Bisection Bandwidth', '√N × link BW', '2√N × link BW — double the BW'],
-        ['Node Degree', '2 (corners), 3 (edges), 4 (interior)', 'Uniform degree 4 everywhere'],
-        ['Total Links (Cost)', '2n(n − 1)', '2N (adds 2n wrap-around links)']
+        ['Diameter', '2(√N − 1)', '√N (even n) — halved'],
+        ['Bisection BW', '√N', '2√N — doubled'],
+        ['Degree', '2 / 3 / 4', 'Uniform 4'],
+        ['Total Links', '2n(n − 1)', '2N (+2n wrap links)']
       ]
     },
     {
@@ -1277,9 +1346,8 @@ export const week2 = {
       prompt: 'Compare Direct vs. Indirect interconnection networks.',
       headers: ['Property', 'Direct Network', 'Indirect Network'],
       rows: [
-        ['Definition', 'Every switch is also a compute/network endpoint', 'Not all switches are endpoints (dedicated switching fabric)'],
-        ['Examples', 'Ring, 2D/3D Mesh, Torus, Hypercube', 'Crossbar, Clos, Fat-Tree, Butterfly'],
-        ['Traffic Path', 'Packets hop through intermediate compute nodes', 'Packets traverse intermediate switches only']
+        ['Structure', 'Every switch is also a compute endpoint', 'Dedicated switching fabric separate from endpoints'],
+        ['Examples', 'Ring, Mesh, Torus, Hypercube', 'Crossbar, Clos, Fat-Tree, Butterfly']
       ]
     },
     {
@@ -1287,46 +1355,54 @@ export const week2 = {
       weekId: 'w2',
       type: 'compare',
       tag: 'Compare · Slides 12–17',
-      prompt: 'Compare Ring, Hypercube, and Fully Connected topologies for N nodes.',
-      headers: ['Metric', 'Ring', 'Hypercube (N = 2ᵈ)', 'Fully Connected'],
+      prompt: 'Compare Ring, Hypercube (N = 2ᵈ), and Fully Connected topologies.',
+      headers: ['Metric', 'Ring', 'Hypercube', 'Fully Connected'],
       rows: [
-        ['Diameter', '⌊N / 2⌋', 'log₂ N', '1'],
-        ['Bisection BW', '2', 'N / 2', 'N² / 4'],
-        ['Degree', '2 (constant)', 'log₂ N', 'N − 1'],
-        ['Total Links', 'N', '(N · log₂ N) / 2', 'N(N − 1) / 2']
+        ['Diameter', '⌊N/2⌋', 'log₂ N', '1'],
+        ['Bisection BW', '2', 'N/2', 'N²/4'],
+        ['Degree', '2', 'log₂ N', 'N − 1'],
+        ['Total Links', 'N', '(N·log₂ N)/2', 'N(N − 1)/2']
       ]
     },
     {
       id: 'w2.fact.metrics.01',
       weekId: 'w2',
       type: 'qa',
-      tag: 'Definitions · Slides 7–10',
-      prompt: 'Define Diameter, Bisection Bandwidth, Degree, and Cost of a network topology—and explain why Bisection Bandwidth matters for random all-to-all traffic.',
-      answer: 'Diameter = max shortest-path hops between any two nodes. Bisection Bandwidth = bandwidth across the narrowest cut splitting the network into two equal N/2 halves. Degree = max neighbors per node. Cost = total links. Under uniform random all-to-all traffic, each message crosses the bisection with probability 1/2, so total required bisection BW is N/2.'
+      tag: 'Definitions · Slide 7',
+      prompt: 'Define Diameter, Degree, and Cost of a network topology.',
+      answer: 'Diameter = max shortest-path hops between any pair of nodes. Degree = max neighbors per node. Cost = total number of links.'
+    },
+    {
+      id: 'w2.fact.bisection.01',
+      weekId: 'w2',
+      type: 'qa',
+      tag: 'Definitions · Slides 8–10',
+      prompt: 'Define Bisection Bandwidth and explain why uniform random all-to-all traffic needs B = N/2.',
+      answer: 'Bisection Bandwidth is the minimum bandwidth across any cut splitting the network into two equal N/2 halves. Under random all-to-all traffic, each node sends across the cut with probability 1/2, requiring N/2 total bisection BW.'
     },
     {
       id: 'w2.fact.q7-64mesh.01',
       weekId: 'w2',
       type: 'qa',
       tag: 'Tutorial Q7 · 2D Mesh',
-      prompt: 'What are the minimum and maximum hops in a 64-node 2D mesh network?',
-      answer: 'Min = 1 hop (adjacent neighbors). Max = Diameter = 2(√64 − 1) = 2(8 − 1) = 14 hops (opposite corners).'
+      prompt: 'What are the minimum and maximum hops in a 64-node 2D mesh?',
+      answer: 'Min = 1 hop (adjacent neighbors). Max = Diameter = 2(√64 − 1) = 14 hops (opposite corners).'
     },
     {
       id: 'w2.fact.binary-tree.01',
       weekId: 'w2',
       type: 'qa',
       tag: 'Trees · Slide 20',
-      prompt: 'What is the main weakness of a standard Binary Tree topology, and how does a Fat-Tree solve it?',
-      answer: 'A Binary Tree has Bisection Bandwidth = 1 (all cross-half traffic bottlenecks at the root). A Fat-Tree adds more or wider links toward the upper tiers so bisection bandwidth scales with the number of leaves.'
+      prompt: 'What is the main weakness of a standard Binary Tree, and how does a Fat-Tree fix it?',
+      answer: 'A Binary Tree has Bisection BW = 1 (root bottleneck). A Fat-Tree adds more or wider links toward upper tiers so bisection bandwidth scales with the number of leaves.'
     },
     {
       id: 'w2.fact.hw-sw-latency.01',
       weekId: 'w2',
       type: 'qa',
       tag: 'Latency · Slides 7 & 11',
-      prompt: 'How do hardware (wire) latency and software (user-to-user) latency compare, and how do modern networks hide hop count?',
-      answer: 'Hardware and software latencies often differ by 1–2 orders of magnitude (e.g., IBM SP: 0.5–1.5 µs hardware vs. ~36 µs user-level). Modern networks use cut-through or wormhole routing instead of store-and-forward to hide per-hop latency.'
+      prompt: 'How do hardware wire latency and user-level software latency compare, and how do modern networks hide hop count?',
+      answer: 'Software latency is 1–2 orders of magnitude larger (e.g., ~36 µs user-level vs. 0.5–1.5 µs wire). Networks hide hop count using cut-through or wormhole routing instead of store-and-forward.'
     }
   ]
 };

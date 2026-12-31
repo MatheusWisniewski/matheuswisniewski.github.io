@@ -573,66 +573,105 @@ export const week4 = {
       id: 'w4.fact.lpm-qos.01',
       weekId: 'w4',
       type: 'qa',
-      tag: 'Routing Tables · W4 Q5 & Slides 8–9',
-      prompt: 'How does a router pick between overlapping routing-table prefixes, and what do Interface, QoS, and Filter entries do?',
-      answer: 'Routers use Longest-Prefix Match (LPM — most specific /N wins). Interface selects the physical egress port; QoS maps packets to priority queues/DSCP classes; Filter applies ACL/firewall permit or drop rules.'
+      tag: 'Routing · W4 Q5 & Slide 8',
+      prompt: 'How does a router choose between overlapping prefixes in its forwarding table?',
+      answer: 'Longest-Prefix Match (LPM): the matching entry with the longest subnet mask (/N, most specific prefix) always wins.'
+    },
+    {
+      id: 'w4.fact.table-fields.01',
+      weekId: 'w4',
+      type: 'qa',
+      tag: 'Routing · Slide 9',
+      prompt: 'What do the Interface, QoS, and Filter columns in a router forwarding table control?',
+      answer: 'Interface selects the physical egress port; QoS maps packets to priority queues/DSCP classes; Filter applies ACL/firewall permit or drop rules.'
     },
     {
       id: 'w4.fact.ptp-msgs.01',
       weekId: 'w4',
       type: 'qa',
-      tag: 'PTP Messages · Slides 20–23',
-      prompt: 'List the 4 core PTP two-way message exchanges (and Follow_Up) used to collect timestamps t₁–t₄.',
-      answer: 'Master sends Sync (recording t₁; optionally carries t₁ in a Follow_Up message for 2-step clocks) → Subordinate records t₂ → Subordinate sends Delay_Req (recording t₃) → Master records t₄ and returns it in Delay_Resp.'
+      tag: 'PTP · Slides 20–22',
+      prompt: 'What are the 4 PTP two-way messages that collect timestamps t₁, t₂, t₃, t₄?',
+      answer: 'Master sends Sync (t₁) → Subordinate records t₂ → Subordinate sends Delay_Req (t₃) → Master records t₄ and returns it in Delay_Resp.'
+    },
+    {
+      id: 'w4.fact.ptp-followup.01',
+      weekId: 'w4',
+      type: 'qa',
+      tag: 'PTP · Slide 21',
+      prompt: 'Why do 2-step PTP clocks send a Follow_Up message after Sync?',
+      answer: 'Hardware records the exact departure timestamp t₁ as Sync leaves the PHY, then sends t₁ in the separate Follow_Up packet instead of modifying Sync on the fly.'
     },
     {
       id: 'w4.draw.ptp-3tier.01',
       weekId: 'w4',
       type: 'blank-page',
       tag: 'Blank-Page Draw · W4 Q3',
-      prompt: 'Draw a 3-tier Cloud Data Centre synchronized with PTP, labeling Grandmaster (GM), Boundary Clocks (BC), Transparent Clocks (TC), and Ordinary Clocks (OC), and state achievable accuracy.',
+      prompt: 'Draw a 3-tier Cloud Data Centre synchronized with PTP, labeling GM, BC/TC switches, and OC servers.',
       rubric: [
-        'GPS/Atomic Grandmaster (GM) connected at Core tier',
+        'GPS/Atomic Grandmaster (GM) at Core tier',
         'Core, Aggregate, and ToR switches labeled as Boundary Clocks (BC) or Transparent Clocks (TC)',
-        'Servers in racks labeled as Ordinary Clocks (OC)',
-        'States hardware MAC/PHY timestamping achieves nanosecond to microsecond relative accuracy'
+        'Servers in racks labeled as Ordinary Clocks (OC)'
       ]
+    },
+    {
+      id: 'w4.fact.ptp-accuracy.01',
+      weekId: 'w4',
+      type: 'qa',
+      tag: 'PTP · W4 Q3',
+      prompt: 'What clock synchronization accuracy does hardware-timestamped PTP achieve in a data centre?',
+      answer: 'Nanosecond to sub-microsecond relative accuracy (by timestamping at the MAC/PHY layer to eliminate OS/software jitter).'
     },
     {
       id: 'w4.draw.twoway-sync.01',
       weekId: 'w4',
       type: 'blank-page',
       tag: 'Blank-Page Draw · W4 Q1',
-      prompt: 'Draw the two-way timestamping ladder diagram (t₁, t₂, t₃, t₄) between Master and Subordinate, write the delay and offset equations, and explain how one-way frequency sync still works.',
+      prompt: 'Draw the PTP two-way timestamping ladder diagram (t₁, t₂, t₃, t₄) between Master and Subordinate.',
       rubric: [
-        'Sync arrow t₁ (Master) → t₂ (Subordinate); Delay_Req arrow t₃ (Sub) → t₄ (Master)',
-        'Delay d̂ = [(t₂−t₁) + (t₄−t₃)] / 2; Offset θ̂ = [(t₂−t₁) − (t₄−t₃)] / 2',
-        'One-way frequency sync: f_sub / f_master = (t₂\' − t₂) / (t₁\' − t₁) because constant delay d cancels'
+        'Downward Sync arrow from Master (t₁) to Subordinate (t₂)',
+        'Upward Delay_Req arrow from Subordinate (t₃) to Master (t₄)',
+        'Delay_Resp carries t₄ back to Subordinate'
       ]
+    },
+    {
+      id: 'w4.fact.ptp-eqs.01',
+      weekId: 'w4',
+      type: 'qa',
+      tag: 'Formula · W4 Q1',
+      prompt: 'Write the PTP two-way propagation delay d̂ and clock offset θ̂ formulas from t₁, t₂, t₃, t₄.',
+      answer: 'Delay d̂ = [(t₂ − t₁) + (t₄ − t₃)] / 2 · Offset θ̂ = [(t₂ − t₁) − (t₄ − t₃)] / 2 (assumes symmetric path delay).'
+    },
+    {
+      id: 'w4.fact.oneway-freq.01',
+      weekId: 'w4',
+      type: 'qa',
+      tag: 'Formula · W4 Q1',
+      prompt: 'How can a Subordinate synchronize clock frequency using only one-way Sync messages?',
+      answer: 'Take two Sync timestamps: f_sub / f_master = (t₂\' − t₂) / (t₁\' − t₁). Constant propagation delay d cancels out in the difference.'
     },
     {
       id: 'w4.cmp.ospf-bgp.01',
       weekId: 'w4',
       type: 'compare',
-      tag: 'Compare · Routing Slides 19–25',
+      tag: 'Compare · Slides 19–25',
       prompt: 'Compare OSPF vs. BGP for routing inside large Cloud Data Centres.',
-      headers: ['Dimension', 'OSPF (Link-State IGP)', 'BGP (Path-Vector, e.g. Meta)'],
+      headers: ['Dimension', 'OSPF (Link-State)', 'BGP (Path-Vector)'],
       rows: [
-        ['Algorithm', 'Floods LSAs; every router runs Dijkstra', 'Exchanges only best calculated routes'],
-        ['Scalability', 'LSA flooding overhead limits hyperscale', 'High scalability via sub-AS confederations'],
-        ['Policy & Control', 'Metric-based shortest paths', 'Rich routing policies & fast convergence']
+        ['Algorithm', 'Floods LSAs; runs Dijkstra', 'Exchanges only best routes'],
+        ['Scalability', 'LSA flooding limits hyperscale', 'Scales via sub-AS confederations'],
+        ['Control', 'Metric-based shortest paths', 'Rich policies & fast convergence']
       ]
     },
     {
       id: 'w4.cmp.bc-tc.01',
       weekId: 'w4',
       type: 'compare',
-      tag: 'Compare · PTP Slides 23',
+      tag: 'Compare · PTP Slide 23',
       prompt: 'Compare PTP Boundary Clocks (BC) vs. Transparent Clocks (TC).',
-      headers: ['Clock Type', 'How It Handles PTP Messages', 'Key Trade-Off'],
+      headers: ['Clock Type', 'Mechanism', 'Key Benefit'],
       rows: [
-        ['Boundary Clock (BC)', 'Syncs its own local clock on subordinate port; acts as master on downlinks', 'Isolates PTP domains/hops; scales multicast'],
-        ['Transparent Clock (TC)', 'Forwards PTP packets while adding internal switch residence time to correctionField', 'No cascading servo loops; removes switch queuing jitter']
+        ['Boundary Clock (BC)', 'Syncs local clock on uplink; acts as master on downlinks', 'Isolates PTP domains; scales multicast'],
+        ['Transparent Clock (TC)', 'Adds switch residence time to correctionField', 'No cascading servo loops; removes switch jitter']
       ]
     },
     {
@@ -640,24 +679,40 @@ export const week4 = {
       weekId: 'w4',
       type: 'qa',
       tag: 'ECMP · Routing Slide 18',
-      prompt: 'What is Equal-Cost Multi-Path (ECMP) routing and why does it hash per-flow headers instead of spraying packets round-robin?',
-      answer: 'ECMP distributes traffic across multiple equal-cost paths (e.g., Spine switches) by hashing packet 5-tuple headers so all packets of a single TCP flow follow the same path — preventing out-of-order delivery and spurious TCP retransmissions.'
+      prompt: 'Why does ECMP hash packet 5-tuple headers instead of spraying packets round-robin across Spine switches?',
+      answer: 'Per-flow hashing keeps all packets of a TCP flow on the same path, preventing out-of-order delivery and spurious TCP retransmissions.'
     },
     {
       id: 'w4.fact.q2-leap.01',
       weekId: 'w4',
       type: 'qa',
       tag: 'UTC vs TAI · W4 Q2',
-      prompt: 'Why do UTC and TAI diverge, and how many leap years occurred between 1970-01-01 and 2024-01-01?',
-      answer: 'TAI (International Atomic Time) ticks continuously without leap seconds; UTC inserts leap seconds to stay aligned with Earth\'s irregular rotation. Between 1970 and 2023 inclusive, 13 leap years occurred (1972, 1976, …, 2020 → 19,723 total days).'
+      prompt: 'Why do UTC and TAI diverge over time?',
+      answer: 'TAI (International Atomic Time) ticks continuously without leap seconds; UTC inserts leap seconds to stay aligned with Earth\'s irregular rotation (+27 leap seconds from 1972 to 2024).'
+    },
+    {
+      id: 'w4.fact.leap-years.01',
+      weekId: 'w4',
+      type: 'qa',
+      tag: 'Calendar · W4 Q2',
+      prompt: 'How many leap years occurred between 1970-01-01 and 2024-01-01 (and total days)?',
+      answer: '13 leap years (1972, 1976, …, 2020) → 54 × 365 + 13 = 19,723 days.'
     },
     {
       id: 'w4.fact.delivery-schemes.01',
       weekId: 'w4',
       type: 'qa',
-      tag: 'Delivery · Routing Slides 10–12',
-      prompt: 'Distinguish Unicast, Multicast, and Anycast delivery.',
-      answer: 'Unicast: 1 sender → 1 specific receiver. Multicast: 1 sender → multiple receivers subscribed to a group. Anycast: 1 sender → the single nearest/best receiver among a group sharing an address (e.g., DNS/CDN edge).'
+      tag: 'Delivery · Slides 10–12',
+      prompt: 'Distinguish Unicast, Multicast, and Anycast delivery in one line each.',
+      answer: 'Unicast: 1 → 1 specific host. Multicast: 1 → all hosts in a subscribed group. Anycast: 1 → the single nearest host sharing an address (e.g., DNS/CDN).'
+    },
+    {
+      id: 'w4.fact.cidr-slash25.01',
+      weekId: 'w4',
+      type: 'qa',
+      tag: 'CIDR · W4 Q4',
+      prompt: 'What CIDR prefix and subnet mask cover 192.168.1.128 to 192.168.1.255 (128 IPs)?',
+      answer: '192.168.1.128/25 with subnet mask 255.255.255.128 (32 − log₂(128) = /25).'
     }
   ]
 };
