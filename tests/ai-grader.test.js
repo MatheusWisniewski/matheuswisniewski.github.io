@@ -81,6 +81,7 @@ test('assessHandwritingWithGemini falls back on 404 and omits deprecated tempera
     assert.ok(calledUrls[0].includes(`/${GEMINI_MODELS[0]}:generateContent`));
     assert.ok(calledUrls[1].includes(`/${GEMINI_MODELS[1]}:generateContent`));
     assert.equal('temperature' in sentBodies[0].generationConfig, false);
+    assert.equal(sentBodies[0].generationConfig.thinkingConfig?.thinkingLevel, 'LOW');
     assert.equal(res.result.estimatedMarks, 10);
   } finally {
     globalThis.localStorage = prevStorage;
