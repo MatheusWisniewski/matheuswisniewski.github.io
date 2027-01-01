@@ -279,9 +279,67 @@ export function formatCardContext(card, variantData = null) {
 }
 
 /**
- * Multi-turn flashcard tutor chat powered by Gemini Helium (with automatic 404/429 fallback).
+ * Extract incremental visible text from a single streamGenerateContent SSE chunk,
+ * preserving leading/trailing whitespace and skipping internal thinking parts.
  */
-export async function askGeminiTutor({ card, variantData = null, history = [] }) {
+export function extractGeminiStreamDelta(data) {
+  const parts = data?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts) || parts.length === 0) return '';
+  let out = '';
+  for (const part of parts) {
+    if (part && !part.thought && typeof part.text === 'string') {
+      out += part.text;
+    }
+  }
+  return out;
+}
+
+/**
+ * Parse SSE `data:` payloads from a chunked text stream, returning parsed JSON objects
+ * and any incomplete trailing line buffer.
+ */
+export function consumeSseBuffer(buffer, flush = false) {
+  const normalized = buffer.replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+  const remainder = flush ? '' : lines.pop();
+  const payloads = [];
+  let dataLines = [];
+
+  const flushEvent = () => {
+    if (dataLines.length === 0) return;
+    const raw = dataLines.join('\n').trim();
+    dataLines = [];
+    if (!raw || raw === '[DONE]') return;
+    try {
+      payloads.push(JSON.parse(raw));
+    } catch {
+      /* ignore malformed/partial non-JSON event */
+    }
+  };
+
+  for (const line of lines) {
+    if (line === '') {
+      flushEvent();
+    } else if (line.startsWith('data:')) {
+      dataLines.push(line.slice(5).trimStart());
+    }
+  }
+
+  if (flush) {
+    flushEvent();
+  } else if (dataLines.length > 0) {
+    // Event wasn't terminated by a blank line yet; keep its data lines in remainder
+    const pending = dataLines.map((l) => `data: ${l}`).join('\n');
+    return { payloads, remainder: remainder ? `${pending}\n${remainder}` : `${pending}\n` };
+  }
+
+  return { payloads, remainder };
+}
+
+/**
+ * Multi-turn flashcard tutor chat powered by Gemini Helium (streaming SSE with automatic 404/429 fallback).
+ */
+export async function askGeminiTutor({ card, variantData = null, history = [], onChunk = null, signal = null }) {
   const apiKey = getSavedGeminiKey();
   if (!apiKey) {
     return {
@@ -308,7 +366,7 @@ export async function askGeminiTutor({ card, variantData = null, history = [] })
 
   const systemPrompt = [
     'You are a concise, clear UCL ELEC0137 (Cloud, Data Centres and Edge Computing) exam tutor helping a student review an atomic flashcard on their iPad.',
-    'Stay grounded in the exact flashcard context below. Give intuitive, exam-ready explanations in short paragraphs or crisp bullet points (avoid long walls of text).',
+    'Stay grounded in the exact flashcard context below. Give intuitive, exam-ready explanations using clean Markdown (short paragraphs, bold key terms, bullet/numbered lists, compact tables, or code/formula blocks when helpful; avoid long walls of text).',
     'Never invent conflicting formulas; if asked for an example, show exact numbers and units.',
     '',
     'ACTIVE FLASHCARD CONTEXT:',
@@ -334,13 +392,39 @@ export async function askGeminiTutor({ card, variantData = null, history = [] })
   let lastStatus = 0;
   let lastErrText = '';
   let usedModel = GEMINI_MODELS[0];
+  let activeController = null;
+  let timeoutId = null;
+  let timedOut = false;
+
+  const armTimeout = (controller) => {
+    clearTimeout(timeoutId);
+    timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, REQUEST_TIMEOUT_MS);
+  };
+
+  const linkExternalSignal = (controller) => {
+    if (!signal) return () => {};
+    if (signal.aborted) {
+      controller.abort();
+      return () => {};
+    }
+    const onAbort = () => controller.abort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    return () => signal.removeEventListener('abort', onAbort);
+  };
+
+  let unlinkSignal = () => {};
 
   for (let i = 0; i < GEMINI_MODELS.length; i++) {
     const model = GEMINI_MODELS[i];
     usedModel = model;
-    const endpoint = `${GEMINI_API_BASE}/${model}:generateContent`;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const endpoint = `${GEMINI_API_BASE}/${model}:streamGenerateContent?alt=sse`;
+    activeController = new AbortController();
+    timedOut = false;
+    unlinkSignal = linkExternalSignal(activeController);
+    armTimeout(activeController);
 
     try {
       res = await fetch(endpoint, {
@@ -350,11 +434,15 @@ export async function askGeminiTutor({ card, variantData = null, history = [] })
           'x-goog-api-key': apiKey
         },
         body: JSON.stringify(body),
-        signal: controller.signal
+        signal: activeController.signal
       });
     } catch (err) {
       clearTimeout(timeoutId);
+      unlinkSignal();
       if (err?.name === 'AbortError') {
+        if (signal?.aborted && !timedOut) {
+          return { ok: false, code: 'ABORTED', error: 'Response stopped.' };
+        }
         return {
           ok: false,
           code: 'TIMEOUT',
@@ -367,10 +455,11 @@ export async function askGeminiTutor({ card, variantData = null, history = [] })
         error: `Could not reach Gemini API (${err?.message || 'network error'}).`
       };
     }
-    clearTimeout(timeoutId);
 
     if (res.ok) break;
 
+    clearTimeout(timeoutId);
+    unlinkSignal();
     lastStatus = res.status;
     lastErrText = await res.text().catch(() => '');
     const hasMoreModels = i < GEMINI_MODELS.length - 1;
@@ -402,14 +491,91 @@ export async function askGeminiTutor({ card, variantData = null, history = [] })
     };
   }
 
+  // Stream SSE chunks if ReadableStream is available
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let fullText = '';
+
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        armTimeout(activeController);
+        buffer += decoder.decode(value, { stream: true });
+        const { payloads, remainder } = consumeSseBuffer(buffer, false);
+        buffer = remainder;
+        for (const payload of payloads) {
+          const delta = extractGeminiStreamDelta(payload);
+          if (delta) {
+            fullText += delta;
+            onChunk?.(fullText, delta, usedModel);
+          }
+        }
+      }
+      buffer += decoder.decode();
+      const { payloads } = consumeSseBuffer(buffer, true);
+      for (const payload of payloads) {
+        const delta = extractGeminiStreamDelta(payload);
+        if (delta) {
+          fullText += delta;
+          onChunk?.(fullText, delta, usedModel);
+        }
+      }
+    } catch (err) {
+      clearTimeout(timeoutId);
+      unlinkSignal();
+      if (err?.name === 'AbortError') {
+        if (signal?.aborted && !timedOut) {
+          if (fullText.trim()) {
+            return { ok: true, model: usedModel, text: fullText.trim(), aborted: true };
+          }
+          return { ok: false, code: 'ABORTED', error: 'Response stopped.' };
+        }
+        if (fullText.trim()) {
+          return { ok: true, model: usedModel, text: fullText.trim(), aborted: true };
+        }
+        return {
+          ok: false,
+          code: 'TIMEOUT',
+          error: `Gemini (${usedModel}) took over 60s to respond. Try again in a moment.`
+        };
+      }
+      if (fullText.trim()) {
+        return { ok: true, model: usedModel, text: fullText.trim(), aborted: true };
+      }
+      return {
+        ok: false,
+        code: 'STREAM',
+        error: `Stream interrupted (${err?.message || 'network error'}).`
+      };
+    }
+
+    clearTimeout(timeoutId);
+    unlinkSignal();
+
+    const finalReply = fullText.trim();
+    if (!finalReply) {
+      return { ok: false, code: 'EMPTY_REPLY', error: 'Gemini returned an empty response. Try asking again.' };
+    }
+    return { ok: true, model: usedModel, text: finalReply };
+  }
+
+  // Fallback for non-streaming responses or test mocks returning res.json()
   try {
     const data = await res.json();
+    clearTimeout(timeoutId);
+    unlinkSignal();
     const replyText = extractGeminiPlainText(data);
     if (!replyText) {
       return { ok: false, code: 'EMPTY_REPLY', error: 'Gemini returned an empty response. Try asking again.' };
     }
+    onChunk?.(replyText, replyText, usedModel);
     return { ok: true, model: usedModel, text: replyText };
   } catch {
+    clearTimeout(timeoutId);
+    unlinkSignal();
     return { ok: false, code: 'PARSE', error: 'Could not read Gemini response.' };
   }
 }

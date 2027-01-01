@@ -4,6 +4,8 @@ import {
   GEMINI_MODELS,
   extractGeminiJsonText,
   extractGeminiPlainText,
+  extractGeminiStreamDelta,
+  consumeSseBuffer,
   formatCardContext,
   assessHandwritingWithGemini,
   askGeminiTutor
@@ -176,6 +178,92 @@ test('assessHandwritingWithGemini falls back on 404 and omits deprecated tempera
     assert.equal('temperature' in sentBodies[0].generationConfig, false);
     assert.equal(sentBodies[0].generationConfig.thinkingConfig?.thinkingLevel, 'LOW');
     assert.equal(res.result.estimatedMarks, 10);
+  } finally {
+    globalThis.localStorage = prevStorage;
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('extractGeminiStreamDelta skips thought parts and preserves whitespace', () => {
+  const chunk = {
+    candidates: [
+      {
+        content: {
+          parts: [
+            { thought: true, text: 'secret reasoning' },
+            { text: ' **GRH**' },
+            { text: ' = 40 B\n' }
+          ]
+        }
+      }
+    ]
+  };
+  assert.equal(extractGeminiStreamDelta(chunk), ' **GRH** = 40 B\n');
+});
+
+test('consumeSseBuffer handles split lines, CRLF, and [DONE]', () => {
+  const part1 = 'data: {"candidates":[{"content":{"parts":[{"text":"Hel';
+  const r1 = consumeSseBuffer(part1, false);
+  assert.equal(r1.payloads.length, 0);
+
+  const part2 = r1.remainder + 'lo "}]}}]}\r\n\r\ndata: {"candidates":[{"content":{"parts":[{"text":"world"}]}}]}\r\n\r\ndata: [DONE]\r\n\r\n';
+  const r2 = consumeSseBuffer(part2, false);
+  assert.equal(r2.payloads.length, 2);
+  assert.equal(extractGeminiStreamDelta(r2.payloads[0]), 'Hello ');
+  assert.equal(extractGeminiStreamDelta(r2.payloads[1]), 'world');
+});
+
+test('askGeminiTutor streams SSE chunks incrementally via onChunk', async () => {
+  const store = new Map([['elec0137.geminiKey.v1', 'AIzaStreamKey']]);
+  const prevStorage = globalThis.localStorage;
+  const prevFetch = globalThis.fetch;
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k)
+  };
+
+  const encoder = new TextEncoder();
+  const sseChunks = [
+    'data: {"candidates":[{"content":{"parts":[{"thought":true,"text":"plan"}]}}]}\n\n',
+    'data: {"candidates":[{"content":{"parts":[{"text":"## Why 40 B\\n\\n"}]}}]}\n\n',
+    'data: {"candidates":[{"content":{"parts":[{"text":"- **GIDs**: 32 B\\n"}]}}]}\n\n',
+    'data: {"candidates":[{"content":{"parts":[{"text":"- **Fields**: 8 B"}]}}]}\n\n'
+  ];
+
+  let requestedUrl = '';
+  globalThis.fetch = async (url) => {
+    requestedUrl = url;
+    const stream = new ReadableStream({
+      start(controller) {
+        for (const c of sseChunks) {
+          controller.enqueue(encoder.encode(c));
+        }
+        controller.close();
+      }
+    });
+    return { ok: true, status: 200, body: stream };
+  };
+
+  const seen = [];
+  try {
+    const res = await askGeminiTutor({
+      card: {
+        id: 'w1.fact.ib-grh.01',
+        weekId: 'w1',
+        type: 'qa',
+        tag: 'Packet Sizes: Q1',
+        prompt: 'What is GRH size?',
+        answer: '40 B'
+      },
+      history: [{ role: 'user', text: 'Break down 40 B' }],
+      onChunk: (fullText, delta) => seen.push({ fullText, delta })
+    });
+    assert.equal(res.ok, true);
+    assert.ok(requestedUrl.includes(':streamGenerateContent?alt=sse'));
+    assert.equal(seen.length, 3);
+    assert.equal(seen[0].delta, '## Why 40 B\n\n');
+    assert.equal(res.text, '## Why 40 B\n\n- **GIDs**: 32 B\n- **Fields**: 8 B');
   } finally {
     globalThis.localStorage = prevStorage;
     globalThis.fetch = prevFetch;

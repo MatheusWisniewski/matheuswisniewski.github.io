@@ -14,6 +14,7 @@ const order = [
   'js/pencil-math.js',
   'js/pencil-canvas.js',
   'js/ai-grader.js',
+  'js/markdown.js',
   'js/card-tutor.js',
   'js/mock-view.js',
   'weeks/w1.js',

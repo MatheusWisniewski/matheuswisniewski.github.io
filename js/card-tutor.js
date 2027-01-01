@@ -1,6 +1,7 @@
 /**
  * Slide-out Left Flashcard Tutor Drawer (Gemini Helium)
  * - Preloads active flashcard prompt, answer/rubric, table, or worked steps into context
+ * - Live SSE streaming with in-place Markdown rendering and Stop button
  * - Multi-turn per-card session history with 1-tap starter prompts
  * - Safe DOM-only rendering (zero innerHTML, strict CSP compliant)
  * - Inline Gemini API key setup if not yet saved
@@ -8,6 +9,7 @@
 
 import { el, svgEl, clearNode, showToast } from './ui.js';
 import { getSavedGeminiKey, setSavedGeminiKey, askGeminiTutor } from './ai-grader.js';
+import { renderMarkdownToFragment } from './markdown.js';
 
 const chatHistoryByCard = new Map();
 
@@ -20,6 +22,10 @@ let isOpen = false;
 let isSending = false;
 let showKeyPanel = false;
 let closeTimer = null;
+let activeAbortController = null;
+let activeStreamBubble = null;
+let activeMessagesEl = null;
+let streamRafId = null;
 
 function makeIcon(paths, size = 18) {
   const svg = svgEl('svg', {
@@ -37,63 +43,25 @@ function makeIcon(paths, size = 18) {
   return svg;
 }
 
-/**
- * Safely render simple inline bold (**text**) and inline code (`code`) into DOM nodes.
- */
-function appendInlineFormatted(parent, text) {
-  const pattern = /(\*\*[^*]+\*\*|`[^`]+`)/g;
-  let lastIdx = 0;
-  let match;
-  while ((match = pattern.exec(text)) !== null) {
-    if (match.index > lastIdx) {
-      parent.appendChild(document.createTextNode(text.slice(lastIdx, match.index)));
-    }
-    const token = match[0];
-    if (token.startsWith('**') && token.endsWith('**')) {
-      parent.appendChild(el('strong', { text: token.slice(2, -2) }));
-    } else if (token.startsWith('`') && token.endsWith('`')) {
-      parent.appendChild(el('code', { class: 'tutor-inline-code', text: token.slice(1, -1) }));
-    }
-    lastIdx = match.index + token.length;
-  }
-  if (lastIdx < text.length) {
-    parent.appendChild(document.createTextNode(text.slice(lastIdx)));
-  }
+function makeStopIcon(size = 15) {
+  const svg = svgEl('svg', {
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    fill: 'currentColor',
+    'aria-hidden': 'true'
+  });
+  svg.appendChild(svgEl('rect', { x: 5, y: 5, width: 14, height: 14, rx: 2.5 }));
+  return svg;
 }
 
-/**
- * Render Gemini plain/light-markdown text safely using DOM nodes only.
- */
-function renderSafeTutorBody(text) {
-  const frag = document.createDocumentFragment();
-  const blocks = String(text || '').split(/\n{2,}/);
-
-  for (const rawBlock of blocks) {
-    const lines = rawBlock
-      .split('\n')
-      .map((l) => l.trimEnd())
-      .filter((l) => l.trim().length > 0);
-    if (lines.length === 0) continue;
-
-    const allBullets = lines.every((l) => /^[-*•]\s+/.test(l.trim()));
-    if (allBullets) {
-      const ul = el('ul', { class: 'tutor-msg-list' });
-      for (const line of lines) {
-        const li = el('li');
-        appendInlineFormatted(li, line.trim().replace(/^[-*•]\s+/, ''));
-        ul.appendChild(li);
-      }
-      frag.appendChild(ul);
-    } else {
-      const p = el('p', { class: 'tutor-msg-p' });
-      lines.forEach((line, idx) => {
-        if (idx > 0) p.appendChild(document.createElement('br'));
-        appendInlineFormatted(p, line);
-      });
-      frag.appendChild(p);
-    }
-  }
-  return frag;
+function buildThinkingNodes() {
+  return [
+    el('span', { class: 'tutor-typing-dot' }),
+    el('span', { class: 'tutor-typing-dot' }),
+    el('span', { class: 'tutor-typing-dot' }),
+    el('span', { class: 'tutor-typing-label', text: 'Thinking…' })
+  ];
 }
 
 function getHistory(cardId) {
@@ -138,9 +106,33 @@ function ensureDrawerShell() {
   window.addEventListener('keydown', onGlobalKeyDown);
 }
 
+function renderStreamingBubbleInPlace(msg) {
+  if (!activeStreamBubble || !document.contains(activeStreamBubble)) return;
+  const nearBottom = activeMessagesEl
+    ? activeMessagesEl.scrollHeight - activeMessagesEl.scrollTop - activeMessagesEl.clientHeight < 64
+    : true;
+
+  clearNode(activeStreamBubble);
+  if (!msg.text) {
+    activeStreamBubble.classList.add('tutor-msg-loading');
+    activeStreamBubble.classList.remove('is-streaming');
+    buildThinkingNodes().forEach((n) => activeStreamBubble.appendChild(n));
+  } else {
+    activeStreamBubble.classList.remove('tutor-msg-loading');
+    activeStreamBubble.classList.add('is-streaming');
+    activeStreamBubble.appendChild(renderMarkdownToFragment(msg.text, { streaming: true }));
+  }
+
+  if (nearBottom && activeMessagesEl) {
+    activeMessagesEl.scrollTop = activeMessagesEl.scrollHeight;
+  }
+}
+
 function renderDrawerContent({ focusInput = false } = {}) {
   if (!drawerPanel || !activeCard) return;
   clearNode(drawerPanel);
+  activeStreamBubble = null;
+  activeMessagesEl = null;
 
   const history = getHistory(activeCard.id);
   const hasKey = Boolean(getSavedGeminiKey());
@@ -174,6 +166,7 @@ function renderDrawerContent({ focusInput = false } = {}) {
         class: 'text-btn tutor-hdr-btn',
         text: 'Clear',
         onClick: () => {
+          activeAbortController?.abort();
           chatHistoryByCard.set(activeCard.id, []);
           renderDrawerContent({ focusInput: true });
         }
@@ -235,6 +228,7 @@ function renderDrawerContent({ focusInput = false } = {}) {
     'aria-live': 'polite',
     'aria-label': 'Tutor conversation'
   });
+  activeMessagesEl = messagesEl;
 
   if (history.length === 0) {
     const starters = [
@@ -270,29 +264,29 @@ function renderDrawerContent({ focusInput = false } = {}) {
           ? 'tutor-msg tutor-msg-user'
           : msg.isError
             ? 'tutor-msg tutor-msg-error'
-            : 'tutor-msg tutor-msg-model'
+            : msg.streaming
+              ? (msg.text ? 'tutor-msg tutor-msg-model is-streaming' : 'tutor-msg tutor-msg-model tutor-msg-loading')
+              : 'tutor-msg tutor-msg-model'
       });
       if (msg.role === 'user') {
         bubble.appendChild(el('p', { class: 'tutor-msg-p', text: msg.text }));
+      } else if (msg.streaming) {
+        activeStreamBubble = bubble;
+        if (!msg.text) {
+          bubble.setAttribute('aria-label', 'Gemini Helium is thinking');
+          buildThinkingNodes().forEach((n) => bubble.appendChild(n));
+        } else {
+          bubble.appendChild(renderMarkdownToFragment(msg.text, { streaming: true }));
+        }
       } else {
-        bubble.appendChild(renderSafeTutorBody(msg.text));
+        bubble.appendChild(renderMarkdownToFragment(msg.text));
         if (msg.model) {
-          bubble.appendChild(el('span', { class: 'tutor-msg-meta', text: msg.model }));
+          const metaLabel = msg.aborted ? `${msg.model} (stopped)` : msg.model;
+          bubble.appendChild(el('span', { class: 'tutor-msg-meta', text: metaLabel }));
         }
       }
       messagesEl.appendChild(bubble);
     }
-  }
-
-  if (isSending) {
-    messagesEl.appendChild(
-      el('div', { class: 'tutor-msg tutor-msg-model tutor-msg-loading', 'aria-label': 'Gemini Helium is thinking' }, [
-        el('span', { class: 'tutor-typing-dot' }),
-        el('span', { class: 'tutor-typing-dot' }),
-        el('span', { class: 'tutor-typing-dot' }),
-        el('span', { class: 'tutor-typing-label', text: 'Thinking…' })
-      ])
-    );
   }
 
   drawerPanel.appendChild(messagesEl);
@@ -301,17 +295,24 @@ function renderDrawerContent({ focusInput = false } = {}) {
   const inputEl = el('textarea', {
     class: 'tutor-input',
     rows: '1',
-    placeholder: 'Ask about this flashcard…',
+    placeholder: isSending ? 'Streaming reply…' : 'Ask about this flashcard…',
     'aria-label': 'Ask Gemini Helium a question about this flashcard',
     disabled: isSending
   });
 
-  const sendBtn = el('button', {
-    type: 'submit',
-    class: 'btn btn-primary tutor-send-btn',
-    'aria-label': 'Send question',
-    disabled: isSending
-  }, [makeIcon(['M22 2 11 13', 'M22 2 15 22 11 13 2 9 22 2'], 16)]);
+  const actionBtn = isSending
+    ? el('button', {
+        type: 'button',
+        class: 'btn tutor-send-btn tutor-stop-btn',
+        'aria-label': 'Stop generating response',
+        title: 'Stop response',
+        onClick: () => activeAbortController?.abort()
+      }, [makeStopIcon(14)])
+    : el('button', {
+        type: 'submit',
+        class: 'btn btn-primary tutor-send-btn',
+        'aria-label': 'Send question'
+      }, [makeIcon(['M22 2 11 13', 'M22 2 15 22 11 13 2 9 22 2'], 16)]);
 
   inputEl.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -328,7 +329,7 @@ function renderDrawerContent({ focusInput = false } = {}) {
       const val = inputEl.value.trim();
       if (val && !isSending) submitQuestion(val);
     }
-  }, [inputEl, sendBtn]);
+  }, [inputEl, actionBtn]);
 
   drawerPanel.appendChild(form);
 
@@ -356,21 +357,57 @@ async function submitQuestion(questionText) {
   const targetCard = activeCard;
   const targetVariant = activeVariantData;
   const history = getHistory(targetCard.id);
+  const requestHistory = history.filter((m) => !m.isError && !m.streaming).concat({ role: 'user', text: clean });
   history.push({ role: 'user', text: clean });
+
+  const streamingMsg = { role: 'model', text: '', streaming: true };
+  history.push(streamingMsg);
+
   isSending = true;
+  activeAbortController = new AbortController();
   renderDrawerContent();
+
+  const scheduleStreamPaint = () => {
+    if (streamRafId !== null) return;
+    streamRafId = requestAnimationFrame(() => {
+      streamRafId = null;
+      if (isOpen && activeCard && activeCard.id === targetCard.id) {
+        renderStreamingBubbleInPlace(streamingMsg);
+      }
+    });
+  };
 
   const res = await askGeminiTutor({
     card: targetCard,
     variantData: targetVariant,
-    history: history.filter((m) => !m.isError)
+    history: requestHistory,
+    signal: activeAbortController.signal,
+    onChunk: (fullText, _delta, model) => {
+      streamingMsg.text = fullText;
+      streamingMsg.model = model;
+      scheduleStreamPaint();
+    }
   });
 
+  if (streamRafId !== null) {
+    cancelAnimationFrame(streamRafId);
+    streamRafId = null;
+  }
+
   isSending = false;
+  activeAbortController = null;
+  streamingMsg.streaming = false;
+
   if (res.ok) {
-    history.push({ role: 'model', text: res.text, model: res.model });
+    streamingMsg.text = res.text;
+    streamingMsg.model = res.model;
+    streamingMsg.aborted = Boolean(res.aborted);
+  } else if (res.code === 'ABORTED' && !streamingMsg.text) {
+    const idx = history.indexOf(streamingMsg);
+    if (idx !== -1) history.splice(idx, 1);
   } else {
-    history.push({ role: 'model', text: res.error, isError: true });
+    streamingMsg.text = res.error;
+    streamingMsg.isError = true;
   }
 
   if (isOpen && activeCard && activeCard.id === targetCard.id) {
