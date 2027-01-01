@@ -935,10 +935,36 @@ function promptSwUpdate(waitingWorker) {
 
 async function initOfflineSupport() {
   const chip = document.getElementById('offline-status');
+  const updateBtn = document.getElementById('sw-update-btn');
   await requestPersistentStorage();
+
+  let activeVersionTag = '';
+  let isCacheReady = false;
+  let swReg = null;
+  let manualUpdateRequested = false;
+
+  const renderStatusChip = () => {
+    if (!chip) return;
+    const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+    chip.classList.toggle('is-ready', isCacheReady && online);
+    chip.classList.toggle('is-offline', !online);
+    if (!online) {
+      chip.textContent = activeVersionTag ? `Offline · ${activeVersionTag}` : 'Offline';
+      chip.title = 'No internet connection — running from your local offline cache';
+    } else if (isCacheReady) {
+      chip.textContent = activeVersionTag ? `Ready · ${activeVersionTag}` : 'Ready ✓';
+      chip.title = 'Online and cached for offline use';
+    }
+  };
+
+  window.addEventListener('online', renderStatusChip);
+  window.addEventListener('offline', renderStatusChip);
 
   if (!('serviceWorker' in navigator)) {
     if (chip) chip.textContent = 'Local mode';
+    if (updateBtn) {
+      updateBtn.addEventListener('click', () => window.location.reload());
+    }
     return;
   }
 
@@ -951,6 +977,17 @@ async function initOfflineSupport() {
 
   try {
     const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+    swReg = reg;
+
+    const activateOrPrompt = (worker) => {
+      if (manualUpdateRequested) {
+        manualUpdateRequested = false;
+        showToast('Updating to latest version…');
+        worker.postMessage({ type: 'SKIP_WAITING' });
+      } else {
+        promptSwUpdate(worker);
+      }
+    };
 
     if (reg.waiting && navigator.serviceWorker.controller) {
       promptSwUpdate(reg.waiting);
@@ -961,10 +998,52 @@ async function initOfflineSupport() {
       if (!incoming) return;
       incoming.addEventListener('statechange', () => {
         if (incoming.state === 'installed' && navigator.serviceWorker.controller) {
-          promptSwUpdate(incoming);
+          activateOrPrompt(incoming);
         }
       });
     });
+
+    // Auto-check for updates when switching back to the iPad PWA
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+        swReg?.update().catch(() => {});
+      }
+    });
+
+    if (updateBtn) {
+      updateBtn.addEventListener('click', async () => {
+        if (navigator.onLine === false) {
+          showToast('You are offline — connect to Wi-Fi to check for updates.');
+          return;
+        }
+        updateBtn.classList.add('is-spinning');
+        updateBtn.disabled = true;
+        manualUpdateRequested = true;
+        try {
+          if (swReg?.waiting) {
+            activateOrPrompt(swReg.waiting);
+            return;
+          }
+          await swReg?.update();
+          if (swReg?.waiting) {
+            activateOrPrompt(swReg.waiting);
+          } else if (swReg?.installing) {
+            showToast('Downloading update…');
+          } else {
+            manualUpdateRequested = false;
+            showToast(activeVersionTag ? `Already on the latest version (${activeVersionTag}).` : 'Already on the latest version.');
+          }
+        } catch {
+          manualUpdateRequested = false;
+          showToast('Could not check for updates right now.');
+        } finally {
+          setTimeout(() => {
+            updateBtn.classList.remove('is-spinning');
+            updateBtn.disabled = false;
+          }, 350);
+        }
+      });
+    }
 
     if (chip) chip.textContent = 'Caching…';
     const readyReg = await navigator.serviceWorker.ready;
@@ -973,9 +1052,10 @@ async function initOfflineSupport() {
       const channel = new MessageChannel();
       channel.port1.onmessage = (ev) => {
         const { version, cachedCount, expectedCount } = ev.data || {};
+        if (version) activeVersionTag = version.replace('elec0137-', '');
         if (version && cachedCount >= expectedCount) {
-          chip.textContent = `Offline ✓ ${version.replace('elec0137-', '')}`;
-          chip.classList.add('is-ready');
+          isCacheReady = true;
+          renderStatusChip();
         } else if (version) {
           chip.textContent = `Caching (${cachedCount || 0}/${expectedCount || '?'})`;
         }
@@ -983,7 +1063,7 @@ async function initOfflineSupport() {
       worker.postMessage({ type: 'GET_VERSION' }, [channel.port2]);
     }
   } catch {
-    if (chip) chip.textContent = 'Offline unavailable';
+    if (chip) chip.textContent = 'Cache unavailable';
   }
 }
 

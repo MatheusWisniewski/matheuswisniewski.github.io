@@ -316,6 +316,10 @@ body {
   color: var(--success);
 }
 
+.status-chip.is-offline {
+  color: var(--amber);
+}
+
 .icon-btn {
   display: inline-flex;
   align-items: center;
@@ -328,6 +332,23 @@ body {
   color: var(--ink-muted);
   cursor: pointer;
   transition: transform 150ms var(--ease-out);
+}
+
+.icon-btn.is-spinning svg {
+  animation: icon-spin 650ms linear infinite;
+}
+
+@keyframes icon-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-btn.is-spinning svg {
+    animation: none;
+    opacity: 0.6;
+  }
 }
 .icon-btn:active {
   transform: scale(0.97);
