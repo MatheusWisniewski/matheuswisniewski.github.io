@@ -708,7 +708,7 @@ function renderReviewDeck(focusTarget = null) {
         })
       ])
     );
-    shell.appendChild(el('p', { class: 'kbd-hint', text: 'Swipe left (Again) · right (Good)   or press 1 / 2 / 3' }));
+    shell.appendChild(el('p', { class: 'kbd-hint', text: 'Swipe left (Again) / right (Good)   or press 1 / 2 / 3' }));
   }
 
   // Preserve keyboard/VoiceOver focus across Reveal & Grade DOM swaps ([S6], [P3], [O6])
@@ -949,10 +949,10 @@ async function initOfflineSupport() {
     chip.classList.toggle('is-ready', isCacheReady && online);
     chip.classList.toggle('is-offline', !online);
     if (!online) {
-      chip.textContent = activeVersionTag ? `Offline · ${activeVersionTag}` : 'Offline';
+      chip.textContent = activeVersionTag ? `Offline (${activeVersionTag})` : 'Offline';
       chip.title = 'No internet connection — running from your local offline cache';
     } else if (isCacheReady) {
-      chip.textContent = activeVersionTag ? `Ready · ${activeVersionTag}` : 'Ready ✓';
+      chip.textContent = activeVersionTag ? `Ready ${activeVersionTag}` : 'Ready';
       chip.title = 'Online and cached for offline use';
     }
   };
