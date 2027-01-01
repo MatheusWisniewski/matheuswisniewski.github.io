@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'elec0137-v22';
+const CACHE_VERSION = 'elec0137-v23';
 const NAV_TIMEOUT_MS = 2500;
 
 const PRECACHE_ASSETS = [

@@ -8,8 +8,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="ELEC0137" />
-  <meta name="theme-color" content="#FAF8F4" />
-  <title>ELEC0137 — Cloud, Data Centres &amp; Edge Computing</title>
+  <meta name="theme-color" content="#F7F4EE" />
+  <title>ELEC0137: Cloud, Data Centres &amp; Edge Computing</title>
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
@@ -21,13 +21,14 @@
 
   <header class="top-bar" role="banner">
     <div class="top-bar-inner">
-      <div class="brand-group">
-        <a href="#w1" class="brand-mark" aria-label="ELEC0137 Home">ELEC0137</a>
-        <span id="exam-countdown" class="meta-pill" aria-live="polite"></span>
-      </div>
+      <a href="#home" class="brand-mark" aria-label="ELEC0137 Today">
+        <span class="brand-glyph" aria-hidden="true">EC</span>
+        <span class="brand-text">ELEC0137</span>
+      </a>
 
-      <nav class="primary-nav" aria-label="Course weeks, review deck, and mock lab">
-        <div id="week-nav-pills" class="pill-group"></div>
+      <nav class="primary-nav" aria-label="Main sections">
+        <a href="#home" id="nav-home" class="nav-pill">Today</a>
+        <a href="#w1" id="nav-weeks" class="nav-pill">Weeks</a>
         <a href="#review" id="nav-review" class="nav-pill nav-pill-review">
           <span>Review</span>
           <span id="due-badge" class="due-badge" hidden>0</span>
@@ -36,8 +37,9 @@
       </nav>
 
       <div class="utility-actions">
-        <span id="offline-status" class="status-chip" title="App cache & connection status">Checking…</span>
-        <button type="button" id="sw-update-btn" class="icon-btn" aria-label="Check for app updates" title="Check for app updates & reload">
+        <span id="exam-countdown" class="countdown-chip" aria-live="polite"></span>
+        <span id="offline-status" class="status-chip" title="App cache &amp; connection status">Checking…</span>
+        <button type="button" id="sw-update-btn" class="icon-btn" aria-label="Check for app updates" title="Check for app updates &amp; reload">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
             <path d="M21 3v6h-6"></path>
@@ -52,6 +54,12 @@
     </div>
   </header>
 
+  <nav id="week-rail" class="week-rail" aria-label="Course weeks" hidden>
+    <div class="week-rail-inner">
+      <div id="week-nav-pills" class="week-rail-track"></div>
+    </div>
+  </nav>
+
   <div id="maldives-banner" class="notice-banner" hidden></div>
 
   <main id="main-content" class="main-shell" tabindex="-1"></main>
@@ -60,10 +68,10 @@
     <div class="footer-inner">
       <span id="footer-backup-status" class="footer-meta">Local progress stored on this device.</span>
       <div class="footer-actions">
-        <button type="button" id="btn-export-json" class="text-btn">Export backup</button>
-        <button type="button" id="btn-import-json" class="text-btn">Import backup</button>
+        <button type="button" id="btn-export-json" class="text-btn footer-btn">Export backup</button>
+        <button type="button" id="btn-import-json" class="text-btn footer-btn">Import backup</button>
         <input type="file" id="import-file-input" accept="application/json,.json" hidden />
-        <button type="button" id="btn-print-sheet" class="text-btn">Print sheet</button>
+        <button type="button" id="btn-print-sheet" class="text-btn footer-btn">Print sheet</button>
       </div>
     </div>
   </footer>

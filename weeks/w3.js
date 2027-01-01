@@ -176,10 +176,10 @@ function mountLab1ElectricalLimits(container) {
           'Step-by-Step Arithmetic (Tutorial Q5)',
           [
             `1. Intel 45nm ${res.layer.id} dimensions [Slide 14]: t = ${res.layer.tNm} nm, w = ${res.layer.wNm} nm → A = t × w = ${res.areaM2.toExponential(3)} m²`,
-            `2. Wire length L = ${res.lengthCm} cm = ${res.lengthM} m; Copper ρ = ${res.resistivityOhmM.toExponential(2)} Ω·m (assumed; slides omit ρ)`,
-            `3. R = ρ · L / A = (${res.resistivityOhmM.toExponential(2)} × ${res.lengthM}) / ${res.areaM2.toExponential(3)} = ${fmtNumber(res.resistanceOhm, 1)} Ω ≈ ${(res.resistanceOhm / 1000).toFixed(2)} kΩ`
+            `2. Wire length L = ${res.lengthCm} cm = ${res.lengthM} m; Copper ρ = ${res.resistivityOhmM.toExponential(2)} Ω×m (assumed; slides omit ρ)`,
+            `3. R = ρ × L / A = (${res.resistivityOhmM.toExponential(2)} × ${res.lengthM}) / ${res.areaM2.toExponential(3)} = ${fmtNumber(res.resistanceOhm, 1)} Ω ≈ ${(res.resistanceOhm / 1000).toFixed(2)} kΩ`
           ],
-          'Exam Insight: On-chip RC delay scales as L² (D = r_l c_l L² / 2, max bit rate = 1/D). Repeaters linearize delay (~0.1c) at +87% power; at high frequency Skin Effect δ = √(ρ/πfμ₀) raises R.'
+          'Exam Insight: On-chip RC delay scales as L² (D = r_l × c_l × L² / 2, max bit rate = 1/D). Repeaters linearize delay (~0.1c) at +87% power; at high frequency Skin Effect δ = √(ρ/πfμ₀) raises R.'
         )
       );
     } else {
@@ -210,11 +210,11 @@ function mountLab1ElectricalLimits(container) {
         createWorkingPanel(
           'Step-by-Step Arithmetic (Tutorial Q6)',
           [
-            `1. Matched differential termination [Slide 22]: R_diff = 2 · Z₀ = 2 × ${res.z0Ohm} Ω = ${res.rDiffOhm} Ω`,
+            `1. Matched differential termination [Slide 22]: R_diff = 2 × Z₀ = 2 × ${res.z0Ohm} Ω = ${res.rDiffOhm} Ω`,
             `2. Swing current: I_sw = V_sw / R_diff = ${res.vSwVolts.toFixed(3)} V / ${res.rDiffOhm} Ω = ${(res.iSwAmps * 1000).toFixed(2)} mA`,
-            `3. Power: P = I_sw² · R_diff = V_sw² / R_diff = (${res.vSwVolts.toFixed(3)})² / ${res.rDiffOhm} = ${res.powerMw.toFixed(3)} mW`
+            `3. Power: P = I_sw² × R_diff = V_sw² / R_diff = (${res.vSwVolts.toFixed(3)})² / ${res.rDiffOhm} = ${res.powerMw.toFixed(3)} mW`
           ],
-          'Exam Trap: "5 cm" is a distractor for ideal matched LVDS power! Unlike on-chip CMOS capacitive power (P = α·f_b·C·V²), LVDS constant-current power depends only on V_sw and R_diff = 2Z₀.'
+          'Exam Trap: "5 cm" is a distractor for ideal matched LVDS power! Unlike on-chip CMOS capacitive power (P = α×f_b×C×V²), LVDS constant-current power depends only on V_sw and R_diff = 2Z₀.'
         )
       );
     }
@@ -252,8 +252,8 @@ const OCS_PAPERS = {
   },
   pulse: {
     name: 'PULSE (UCL — Benjamin & Zervas, IEEE JLT 2020)',
-    timescale: 'O(100 ps) reconfig · 20 ns timeslots (120 ns epoch)',
-    markerLabel: 'PULSE (20 ns slots · 120 ns epoch)',
+    timescale: 'O(100 ps) reconfig, 20 ns timeslots (120 ns epoch)',
+    markerLabel: 'PULSE (20 ns slots, 120 ns epoch)',
     logVal: 1.3,
     y: 94,
     color: 'var(--accent)',
@@ -265,7 +265,7 @@ const OCS_PAPERS = {
   },
   sirius: {
     name: 'Sirius (Microsoft Research, SIGCOMM 2020)',
-    timescale: '<912 ps laser tuning · 3.84 ns end-to-end guardband',
+    timescale: '<912 ps laser tuning, 3.84 ns end-to-end guardband',
     markerLabel: 'Sirius (3.84 ns guardband)',
     logVal: 0.58,
     y: 52,
@@ -369,8 +369,8 @@ export const week3 = {
       heading: '1. Why Electrical Interconnects Hit a Wall (Slides 2–29)',
       bullets: [
         'Power density & BGA pin limits (~6,000 pins max; over half are power/ground; 4 pins per differential bidirectional data lane).',
-        'On-chip RC wires: Delay scales quadratically as D = r_l · c_l · L² / 2; CMOS buffers linearize delay (~0.1c) at +87% power cost. Dynamic power: P = α · f_b · C_wire · V_s².',
-        'PCB Transmission Lines: High-frequency Skin Effect δ = √(ρ / (π·f·μ₀)) increases resistive loss with √f; LVDS power P = I_sw²·(2Z₀) = V_sw²/R_diff is independent of activity and length.',
+        'On-chip RC wires: Delay scales quadratically as D = r_l × c_l × L² / 2; CMOS buffers linearize delay (~0.1c) at +87% power cost. Dynamic power: P = α × f_b, C_wire, V_s².',
+        'PCB Transmission Lines: High-frequency Skin Effect δ = √(ρ / (π×f×μ₀)) increases resistive loss with √f; LVDS power P = I_sw²×(2Z₀) = V_sw²/R_diff is independent of activity and length.',
         'Optical Interconnect Advantages: High bandwidth density via WDM (wavelengths), low attenuation over distance, lower power at high bit rates. Disadvantages: high cost/maturity, laser wall-plug efficiency (10–50%), and NO practical optical RAM.'
       ]
     },
@@ -385,12 +385,12 @@ export const week3 = {
   ],
 
   citedFacts: [
-    { label: 'Intel 45nm M8 (Q5)', value: '720×400 nm → 2.33 kΩ', note: 'L=4cm, ρ=1.68×10⁻⁸ Ω·m, A=2.88×10⁻¹³ m² (Slide 14)' },
+    { label: 'Intel 45nm M8 (Q5)', value: '720×400 nm → 2.33 kΩ', note: 'L=4cm, ρ=1.68×10⁻⁸ Ω×m, A=2.88×10⁻¹³ m² (Slide 14)' },
     { label: 'LVDS Power (Q6)', value: 'V_sw² / (2Z₀) = 1.225 mW', note: '350 mV over 100 Ω diff. load; independent of 5 cm length (Slide 22)' },
-    { label: 'On-Chip CMOS Power', value: 'P = α · f_b · C · V_s²', note: 'RC delay D = r_l c_l L² / 2 (Slides 15, 21)' },
-    { label: 'Jupiter Evolving', value: 'MEMS OCS · ms · SDN', note: '5× capacity, −30% CapEx, −41% power; direct-connect blocks' },
-    { label: 'PULSE (UCL)', value: 'O(100 ps) · 10 ns slots', note: 'Passive coupler broadcast-and-select + 2.3 ns hardware scheduler' },
-    { label: 'Sirius (MSR)', value: '3.84 ns · Tunable + AWG', note: '<912 ps tunable laser + passive diffraction gratings, 50 Gb/s' }
+    { label: 'On-Chip CMOS Power', value: 'P = α × f_b × C × V_s²', note: 'RC delay D = r_l × c_l × L² / 2 (Slides 15, 21)' },
+    { label: 'Jupiter Evolving', value: 'MEMS OCS, ms, SDN', note: '5× capacity, −30% CapEx, −41% power; direct-connect blocks' },
+    { label: 'PULSE (UCL)', value: 'O(100 ps), 10 ns slots', note: 'Passive coupler broadcast-and-select + 2.3 ns hardware scheduler' },
+    { label: 'Sirius (MSR)', value: '3.84 ns, Tunable + AWG', note: '<912 ps tunable laser + passive diffraction gratings, 50 Gb/s' }
   ],
 
   labs: [mountLab1ElectricalLimits, mountLab2OcsPapers],
@@ -403,8 +403,8 @@ export const week3 = {
       steps: [
         '1. From Slide 14 (Intel 45nm CMOS table): Layer M8 has thickness t = 720 nm and width w = 400 nm.',
         '2. Cross-sectional area A = t × w = (720 × 10⁻⁹ m) × (400 × 10⁻⁹ m) = 2.88 × 10⁻¹³ m².',
-        '3. Copper resistivity ρ ≈ 1.68 × 10⁻⁸ Ω·m (bulk Cu at 20°C); length L = 4 cm = 0.04 m.',
-        '4. Low-frequency resistance R = ρ·L / A = (1.68 × 10⁻⁸ × 0.04) / (2.88 × 10⁻¹³) = 2,333.3 Ω ≈ 2.33 kΩ.'
+        '3. Copper resistivity ρ ≈ 1.68 × 10⁻⁸ Ω×m (bulk Cu at 20°C); length L = 4 cm = 0.04 m.',
+        '4. Low-frequency resistance R = ρ×L / A = (1.68 × 10⁻⁸ × 0.04) / (2.88 × 10⁻¹³) = 2,333.3 Ω ≈ 2.33 kΩ.'
       ],
       trapWarning: 'Convert cm → m (0.04) and nm → m (10⁻⁹) cleanly. Note that "low frequencies" means uniform current density (ignore skin effect).'
     },
@@ -413,7 +413,7 @@ export const week3 = {
       title: 'Power Consumption of a 5 cm PCB LVDS Link (350 mV p-p)',
       prompt: 'Calculate the power consumption of a chip-to-chip LVDS link of 5 cm across a printed circuit board between a processor and a memory for an electronic transmission line with swing voltage of 350 mV peak-to-peak.',
       steps: [
-        '1. From Slide 22: LVDS transmission line power is P = I_sw² · R_diff = V_sw² / (2Z₀), independent of switching activity and independent of the 5 cm PCB length.',
+        '1. From Slide 22: LVDS transmission line power is P = I_sw² × R_diff = V_sw² / (2Z₀), independent of switching activity and independent of the 5 cm PCB length.',
         '2. Standard PCB single-ended impedance Z₀ = 50 Ω → differential termination R_diff = 2Z₀ = 100 Ω.',
         '3. Swing current I_sw = 0.350 V / 100 Ω = 3.5 mA.',
         '4. Power P = (0.350)² / 100 = 1.225 × 10⁻³ W = 1.225 mW (note: 0.306 mW if 350 mV p-p is treated as ±175 mV).'
@@ -439,12 +439,12 @@ export const week3 = {
       id: 'w3.cmp.ocs-papers.01',
       weekId: 'w3',
       type: 'compare',
-      tag: 'Compare · W3 Papers',
+      tag: 'Compare: W3 Papers',
       prompt: 'Compare Jupiter Evolving, PULSE, and Sirius switching tech and timescales.',
       headers: ['System', 'Switching Tech', 'Reconfig Timescale', 'Control Plane'],
       rows: [
         ['Jupiter Evolving', '3D-MEMS OCS + direct-connect', 'ms – minutes', 'Centralized SDN'],
-        ['PULSE (UCL)', 'Passive coupler + WDM/TDM', 'O(100 ps) · 10 ns slots', 'Distributed 2.3 ns HW schedulers'],
+        ['PULSE (UCL)', 'Passive coupler + WDM/TDM', 'O(100 ps), 10 ns slots', 'Distributed 2.3 ns HW schedulers'],
         ['Sirius (Microsoft)', 'Fast-tunable lasers + AWGs', '3.84 ns guardband', 'Scheduler-less static cyclic + VLB']
       ]
     },
@@ -452,15 +452,15 @@ export const week3 = {
       id: 'w3.fact.rc-repeaters.01',
       weekId: 'w3',
       type: 'qa',
-      tag: 'RC Wires · Slide 15',
+      tag: 'RC Wires: Slide 15',
       prompt: 'How does unbuffered on-chip RC wire delay scale with length L, and what caps its max bit rate?',
-      answer: 'Delay scales quadratically: D = r_l · c_l · L² / 2. Max bit rate is capped at 1 / D.'
+      answer: 'Delay scales quadratically: D = r_l × c_l × L² / 2. Max bit rate is capped at 1 / D.'
     },
     {
       id: 'w3.fact.rc-repeaters.02',
       weekId: 'w3',
       type: 'qa',
-      tag: 'RC Wires · Slide 16',
+      tag: 'RC Wires: Slide 16',
       prompt: 'How do CMOS repeaters fix RC wire delay, and what is the trade-off?',
       answer: 'They break the wire into short segments, making delay linear in L (velocity ≈ 0.1c), at the cost of +87% power and extra chip area.'
     },
@@ -468,7 +468,7 @@ export const week3 = {
       id: 'w3.fact.sirius-vlb.01',
       weekId: 'w3',
       type: 'qa',
-      tag: 'Sirius · SIGCOMM 2020',
+      tag: 'Sirius: SIGCOMM 2020',
       prompt: 'How does Sirius eliminate the per-packet optical switch arbiter (Q8)?',
       answer: 'It runs a scheduler-less static round-robin cyclic schedule paired with Valiant Load Balancing (VLB, buffering electrically at an intermediate node, costing up to 2× capacity).'
     },
@@ -476,7 +476,7 @@ export const week3 = {
       id: 'w3.fact.sirius-cdr.01',
       weekId: 'w3',
       type: 'qa',
-      tag: 'Sirius · SIGCOMM 2020',
+      tag: 'Sirius: SIGCOMM 2020',
       prompt: 'How does Sirius cut clock-data recovery (CDR) from µs to sub-ns for its 3.84 ns guardband?',
       answer: 'Using phase caching (remembering each transmitter\'s clock phase) combined with nanosecond-level network time synchronization.'
     },
@@ -484,11 +484,11 @@ export const week3 = {
       id: 'w3.calc.w3-variant.01',
       weekId: 'w3',
       type: 'calc-variant',
-      tag: 'Calc Variant · Q5 & Q6',
+      tag: 'Calc Variant: Q5 & Q6',
       generator: (seed) => {
         const v = generateW3Variant(seed);
         return {
-          prompt: `(a) Low-freq R of ${v.wire.lengthCm} cm Intel 45nm ${v.wire.layer.id} wire (t=${v.wire.layer.tNm} nm, w=${v.wire.layer.wNm} nm, ρ=1.68×10⁻⁸ Ω·m). (b) LVDS power for V_sw = ${v.lvds.swingMv} mV across 100 Ω.`,
+          prompt: `(a) Low-freq R of ${v.wire.lengthCm} cm Intel 45nm ${v.wire.layer.id} wire (t=${v.wire.layer.tNm} nm, w=${v.wire.layer.wNm} nm, ρ=1.68×10⁻⁸ Ω×m). (b) LVDS power for V_sw = ${v.lvds.swingMv} mV across 100 Ω.`,
           steps: [
             `(a) A = ${v.wire.layer.tNm}×10⁻⁹ × ${v.wire.layer.wNm}×10⁻⁹ = ${v.wire.areaM2.toExponential(3)} m²`,
             `(a) R = (1.68×10⁻⁸ × ${v.wire.lengthM}) / ${v.wire.areaM2.toExponential(3)} = ${(v.wire.resistanceOhm / 1000).toFixed(2)} kΩ`,
@@ -501,7 +501,7 @@ export const week3 = {
       id: 'w3.draw.opt-arb.01',
       weekId: 'w3',
       type: 'blank-page',
-      tag: 'Blank-Page Draw · Q8',
+      tag: 'Blank-Page Draw: Q8',
       prompt: 'Draw the optical switching network block diagram (edge electrical FIFOs, E-O/O-E, optical fabric, electrical arbiter).',
       rubric: [
         'Electrical FIFO buffers sit BEFORE E-O converters at inputs',
@@ -513,7 +513,7 @@ export const week3 = {
       id: 'w3.fact.opt-arb-why.01',
       weekId: 'w3',
       type: 'qa',
-      tag: 'Optical Switching · Q8',
+      tag: 'Optical Switching: Q8',
       prompt: 'Why must optical switching networks keep packet buffers and arbitration in electronics at the edge?',
       answer: 'Practical random-access optical memory (RAM) does not exist, so packets must buffer in electrical FIFOs while an electrical arbiter resolves contention and configures the optical fabric.'
     },
@@ -521,12 +521,12 @@ export const week3 = {
       id: 'w3.cmp.elec-opt.01',
       weekId: 'w3',
       type: 'compare',
-      tag: 'Compare · Slides 12–24, 55',
+      tag: 'Compare: Slides 12–24, 55',
       prompt: 'Compare On-Chip RC Wires, PCB Transmission Lines, and Optical Interconnects.',
       headers: ['Property', 'On-Chip RC', 'PCB Line', 'Optical'],
       rows: [
         ['BW Limit', 'RC delay ∝ L²', 'Skin effect (√f) + dielectric', 'Modulator/Rx speed'],
-        ['Power Law', 'α · f_b · C · V_s²', 'V_sw² / (2Z₀) (LVDS)', 'Laser eff. + modulator'],
+        ['Power Law', 'α × f_b × C × V_s²', 'V_sw² / (2Z₀) (LVDS)', 'Laser eff. + modulator'],
         ['Multiplexing', 'SDM only', 'SDM only', 'SDM + WDM + TDM']
       ]
     },
@@ -534,15 +534,15 @@ export const week3 = {
       id: 'w3.fact.skin-effect.01',
       weekId: 'w3',
       type: 'qa',
-      tag: 'Skin Effect · Slide 12',
+      tag: 'Skin Effect: Slide 12',
       prompt: 'Write the skin depth formula δ and state how wire resistance R scales with frequency f.',
-      answer: 'δ = √(ρ / (π · f · μ₀)). As f rises, current crowds into outer thickness δ, shrinking effective area and raising resistance R ∝ √f.'
+      answer: 'δ = √(ρ / (π × f × μ₀)). As f rises, current crowds into outer thickness δ, shrinking effective area and raising resistance R ∝ √f.'
     },
     {
       id: 'w3.fact.optical-switches.01',
       weekId: 'w3',
       type: 'qa',
-      tag: 'Optical Devices · Slide 40',
+      tag: 'Optical Devices: Slide 40',
       prompt: 'What are the key pros and cons of SOA (Semiconductor Optical Amplifier) gates?',
       answer: 'Pros: fast nanosecond switching and built-in optical gain (overcomes split loss). Con: adds optical noise (ASE).'
     },
@@ -550,7 +550,7 @@ export const week3 = {
       id: 'w3.fact.mzi.01',
       weekId: 'w3',
       type: 'qa',
-      tag: 'Optical Devices · Slide 41',
+      tag: 'Optical Devices: Slide 41',
       prompt: 'How does a Mach-Zehnder Interferometer (MZI) switch work, and what is its typical insertion loss?',
       answer: 'A 1×2 interference switch that shifts phase in one arm to route light between outputs; ~1 dB loss per stage.'
     },
@@ -558,7 +558,7 @@ export const week3 = {
       id: 'w3.fact.microring.01',
       weekId: 'w3',
       type: 'qa',
-      tag: 'Optical Devices · Slide 41',
+      tag: 'Optical Devices: Slide 41',
       prompt: 'What is a Micro-ring resonator switch?',
       answer: 'A tiny µm-scale wavelength-selective deflection switch (~1.5 dB drop loss) that couples a specific resonant wavelength onto a drop waveguide.'
     },
@@ -566,7 +566,7 @@ export const week3 = {
       id: 'w3.fact.awg.01',
       weekId: 'w3',
       type: 'qa',
-      tag: 'Optical Devices · Slide 42',
+      tag: 'Optical Devices: Slide 42',
       prompt: 'What does an Arrayed Waveguide Grating (AWG) do?',
       answer: 'A passive optical multiplexer/demultiplexer that routes/splits ~100 wavelengths simultaneously based on wavelength (zero power needed to switch).'
     },
@@ -574,7 +574,7 @@ export const week3 = {
       id: 'w3.fact.jupiter.01',
       weekId: 'w3',
       type: 'qa',
-      tag: 'Jupiter Evolving · Google',
+      tag: 'Jupiter Evolving: Google',
       prompt: 'What architectural change did Google\'s Jupiter Evolving make to its Clos spine?',
       answer: 'Replaced the rigid electrical spine tier with a 3D-MEMS Optical Circuit Switch (OCS) layer forming a dynamically reconfigurable direct-connect topology between aggregation blocks.'
     },
@@ -582,7 +582,7 @@ export const week3 = {
       id: 'w3.fact.jupiter.02',
       weekId: 'w3',
       type: 'qa',
-      tag: 'Jupiter Evolving · Google',
+      tag: 'Jupiter Evolving: Google',
       prompt: 'What production gains did Google report from Jupiter Evolving\'s MEMS OCS fabric?',
       answer: '5× network capacity, 30% lower CapEx, and 41% lower power consumption.'
     },
@@ -590,7 +590,7 @@ export const week3 = {
       id: 'w3.fact.bga-pins.01',
       weekId: 'w3',
       type: 'qa',
-      tag: 'Pin Limits · Slide 29',
+      tag: 'Pin Limits: Slide 29',
       prompt: 'Why does BGA chip pin count bottleneck electrical switches?',
       answer: 'BGA packages max out at ~6,000 pins, over half go to power/ground, and each bidirectional differential lane uses 4 pins — capping chip escape bandwidth.'
     },
@@ -598,7 +598,7 @@ export const week3 = {
       id: 'w3.fact.lvds-formula.01',
       weekId: 'w3',
       type: 'qa',
-      tag: 'Formula · Q6',
+      tag: 'Formula: Q6',
       prompt: 'Write the LVDS link power formula for differential swing V_sw across load R_diff (or 2Z₀).',
       answer: 'P = V_sw² / R_diff = V_sw² / (2Z₀). (For V_sw = 350 mV, R_diff = 100 Ω → P = 1.225 mW.)'
     }

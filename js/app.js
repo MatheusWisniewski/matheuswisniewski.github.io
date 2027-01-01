@@ -37,6 +37,103 @@ let pendingCardEnterAnim = false;
 let isGradingTransition = false;
 let lastBannerRenderKey = null;
 let isInitialBootRoute = true;
+let sectionSpy = null;
+
+const EXAM_DATE_ISO = '2027-01-14';
+const LAST_WEEK_KEY = 'elec0137.lastWeek';
+const WEEK_SHORT = {
+  w1: 'InfiniBand',
+  w2: 'Topologies',
+  w3: 'Optical',
+  w4: 'Time Sync',
+  w5: 'Virtualization',
+  w6: 'Containers',
+  w7: 'CDNs'
+};
+
+function getLastWeekId() {
+  try {
+    const id = localStorage.getItem(LAST_WEEK_KEY);
+    if (id && WEEKS.some((w) => w.id === id)) return id;
+  } catch {
+    /* storage unavailable */
+  }
+  return WEEKS[0].id;
+}
+
+function setLastWeekId(id) {
+  try {
+    localStorage.setItem(LAST_WEEK_KEY, id);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** Leitner mastery breakdown for a set of cards (defaults to the whole deck). */
+function getMastery(cards = getAllCards()) {
+  const out = { total: cards.length, box3: 0, box2: 0, box1: 0, fresh: 0, learned: 0, pct: 0 };
+  cards.forEach((c) => {
+    const rec = appState.cards[c.id];
+    if (!rec) out.fresh += 1;
+    else if (rec.box >= 3) out.box3 += 1;
+    else if (rec.box === 2) out.box2 += 1;
+    else out.box1 += 1;
+  });
+  out.learned = out.box2 + out.box3;
+  out.pct = out.total ? Math.round((out.learned / out.total) * 100) : 0;
+  return out;
+}
+
+function buildMasteryBar(m, label) {
+  const bar = el('div', {
+    class: 'mastery-bar',
+    role: 'img',
+    'aria-label': `${label}: ${m.box3} mastered, ${m.box2} learning, ${m.box1} again, ${m.fresh} new`
+  });
+  [
+    ['is-box3', m.box3],
+    ['is-box2', m.box2],
+    ['is-box1', m.box1],
+    ['is-new', m.fresh]
+  ].forEach(([cls, n]) => {
+    if (!n) return;
+    const seg = el('span', { class: `mastery-seg ${cls}` });
+    seg.style.flexGrow = String(n);
+    bar.appendChild(seg);
+  });
+  return bar;
+}
+
+function icon(paths, size = 20) {
+  const svg = svgEl('svg', {
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': 1.9,
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'aria-hidden': 'true'
+  });
+  paths.forEach((d) => svg.appendChild(svgEl('path', { d })));
+  return svg;
+}
+
+const ICONS = {
+  cards: ['M4 7h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z', 'M6 4h12a2 2 0 0 1 2 2v10'],
+  pencil: ['M12 20h9', 'M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z'],
+  book: ['M4 19.5A2.5 2.5 0 0 1 6.5 17H20', 'M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z'],
+  shield: ['M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z', 'M9 12l2 2 4-4']
+};
+
+function plural(n, one, many = `${one}s`) {
+  return n === 1 ? one : many;
+}
+
+function formatDays(n) {
+  return `${n} ${plural(n, 'day')}`;
+}
 
 function persist(nextState) {
   appState = nextState;
@@ -91,7 +188,7 @@ function applyTheme(pref) {
   }
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.setAttribute('content', resolved === 'dark' ? '#121110' : '#FAF8F4');
+  if (metaTheme) metaTheme.setAttribute('content', resolved === 'dark' ? '#131210' : '#F7F4EE');
 }
 
 function getFilteredCards(filter = 'due') {
@@ -125,39 +222,58 @@ function ensureSessionQueue(filter, forceReset = false) {
   }
 }
 
-function renderTopNav(activeRoute) {
+function renderWeekRail(activeRoute) {
   const host = document.getElementById('week-nav-pills');
   if (!host) return;
   clearNode(host);
-
   WEEKS.forEach((w) => {
-    const a = el('a', {
-      href: `#${w.id}`,
-      class: 'nav-pill',
-      'aria-current': activeRoute === w.id ? 'page' : null,
-      title: `${w.title} (use [ and ] to switch weeks)`,
-      text: w.shortLabel
-    });
-    host.appendChild(a);
+    const m = getMastery(w.cards);
+    const fill = el('span', { class: 'week-chip-fill' });
+    fill.style.width = `${m.pct}%`;
+    const chip = el(
+      'a',
+      {
+        href: `#${w.id}`,
+        class: 'week-chip',
+        'aria-current': activeRoute === w.id ? 'page' : null,
+        title: `${w.title} (${m.pct}% learned, use [ and ] to switch weeks)`
+      },
+      [
+        el('span', { class: 'week-chip-top' }, [
+          el('span', { class: 'week-chip-num', text: `W${w.number}` }),
+          el('span', { class: 'week-chip-title', text: WEEK_SHORT[w.id] || w.title })
+        ]),
+        el('span', { class: 'week-chip-bar', 'aria-hidden': 'true' }, [fill])
+      ]
+    );
+    host.appendChild(chip);
   });
+  host.querySelector('[aria-current="page"]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+}
 
-  const rev = document.getElementById('nav-review');
-  if (rev) {
-    if (activeRoute === 'review') rev.setAttribute('aria-current', 'page');
-    else rev.removeAttribute('aria-current');
-  }
+function renderTopNav(activeRoute) {
+  const isWeek = WEEKS.some((w) => w.id === activeRoute);
+  const rail = document.getElementById('week-rail');
+  if (rail) rail.hidden = !isWeek;
+  if (isWeek) renderWeekRail(activeRoute);
 
-  const mockNav = document.getElementById('nav-mock');
-  if (mockNav) {
-    if (activeRoute === 'mock') mockNav.setAttribute('aria-current', 'page');
-    else mockNav.removeAttribute('aria-current');
-  }
+  const setCurrent = (id, on) => {
+    const node = document.getElementById(id);
+    if (!node) return;
+    if (on) node.setAttribute('aria-current', 'page');
+    else node.removeAttribute('aria-current');
+  };
+  setCurrent('nav-home', activeRoute === 'home');
+  setCurrent('nav-weeks', isWeek);
+  setCurrent('nav-review', activeRoute === 'review');
+  setCurrent('nav-mock', activeRoute === 'mock');
+
+  const weeksNav = document.getElementById('nav-weeks');
+  if (weeksNav) weeksNav.setAttribute('href', `#${isWeek ? activeRoute : getLastWeekId()}`);
 
   // Contextual chrome: Print Sheet applies to Week Sheets only (SUB-06)
   const printBtn = document.getElementById('btn-print-sheet');
-  if (printBtn) {
-    printBtn.hidden = activeRoute === 'review' || activeRoute === 'mock';
-  }
+  if (printBtn) printBtn.hidden = !isWeek;
 }
 
 function getBackupDaysAgo() {
@@ -167,11 +283,18 @@ function getBackupDaysAgo() {
   return Math.floor(ms / 86_400_000);
 }
 
+function isBackupStale() {
+  const backupAgeDays = getBackupDaysAgo();
+  const reviewedCount = Object.keys(appState.cards).length;
+  return reviewedCount > 0 && (backupAgeDays === null || backupAgeDays >= 3);
+}
+
 function updateGlobalChrome() {
+  const days = daysUntilExam(EXAM_DATE_ISO);
   const countdown = document.getElementById('exam-countdown');
   if (countdown) {
-    const days = daysUntilExam('2027-01-14');
-    countdown.textContent = days === 0 ? 'Exam today' : `${days}d to exam`;
+    countdown.textContent = days === 0 ? 'Exam today' : `${formatDays(days)} left`;
+    countdown.title = 'Days until the ELEC0137 exam on 14 January 2027';
   }
 
   const dueCount = getFilteredCards('due').length;
@@ -188,9 +311,18 @@ function updateGlobalChrome() {
       ? `Backed up ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(appState.lastBackupUtc))}`
       : 'Not backed up yet';
     clearNode(footerMeta);
-    footerMeta.appendChild(el('span', { text: `${dueCount} due` }));
-    footerMeta.appendChild(el('span', { text: `${reviewed} graded` }));
-    footerMeta.appendChild(el('span', { text: backupText }));
+    footerMeta.appendChild(el('span', { class: 'footer-stat' }, [el('strong', { text: String(dueCount) }), ' due']));
+    footerMeta.appendChild(el('span', { class: 'footer-stat' }, [el('strong', { text: String(reviewed) }), ' graded']));
+    footerMeta.appendChild(el('span', { class: 'footer-stat', text: backupText }));
+  }
+
+  const parsed = parseHash();
+  if (WEEKS.some((w) => w.id === parsed.view)) {
+    // Refresh rail progress fills in place without rebuilding focus targets
+    const fills = document.querySelectorAll('#week-nav-pills .week-chip-fill');
+    WEEKS.forEach((w, i) => {
+      if (fills[i]) fills[i].style.width = `${getMastery(w.cards).pct}%`;
+    });
   }
 
   renderMaldivesBanner();
@@ -199,15 +331,13 @@ function updateGlobalChrome() {
 function renderMaldivesBanner() {
   const banner = document.getElementById('maldives-banner');
   if (!banner) return;
-  const isStandalone = Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator?.standalone);
   const backupAgeDays = getBackupDaysAgo();
   const reviewedCount = Object.keys(appState.cards).length;
-  const staleBackup = reviewedCount > 0 && (backupAgeDays === null || backupAgeDays >= 3);
+  const stale = isBackupStale();
 
-  const shouldHide = appState.bannerDismissed || (isStandalone && !staleBackup && Boolean(appState.lastBackupUtc));
-  const nextKey = shouldHide
-    ? 'hidden'
-    : `visible:${isStandalone}:${backupAgeDays}:${reviewedCount > 0}`;
+  // The install tip lives on Today now; the strip only nags about stale backups
+  const shouldHide = appState.bannerDismissed || !stale;
+  const nextKey = shouldHide ? 'hidden' : `visible:${backupAgeDays}:${reviewedCount}`;
 
   // Memoize banner DOM so grading/reveal doesn't destroy focus inside the banner ([S6])
   if (nextKey === lastBannerRenderKey) return;
@@ -218,12 +348,9 @@ function renderMaldivesBanner() {
     return;
   }
 
-  let msg = 'Offline tip: Add to iPad Home Screen and export a backup before travel.';
-  if (isStandalone && staleBackup) {
-    msg = backupAgeDays === null
-      ? `${reviewedCount} graded cards with no backup yet.`
-      : `Last backup was ${backupAgeDays} days ago — export a fresh backup.`;
-  }
+  const msg = backupAgeDays === null
+    ? `${reviewedCount} graded ${plural(reviewedCount, 'card')} and no backup yet. Export one so your progress survives a reset.`
+    : `Last backup was ${formatDays(backupAgeDays)} ago. Export a fresh one.`;
 
   clearNode(banner);
   banner.hidden = false;
@@ -249,7 +376,156 @@ function renderMaldivesBanner() {
 }
 
 /* ==========================================================================
-   View 1 — Week Sheet (#w1..#w7)
+   View 0: Today dashboard (#home)
+   ========================================================================== */
+
+function renderHome(main) {
+  clearNode(main);
+  document.title = 'Today: ELEC0137';
+
+  const days = daysUntilExam(EXAM_DATE_ISO);
+  const dueCount = getFilteredCards('due').length;
+  const all = getMastery();
+  const lastWeek = getWeekById(getLastWeekId());
+  const shell = el('div', { class: 'home-shell' });
+  main.appendChild(shell);
+
+  // Hero: countdown + overall mastery
+  const legendItem = (cls, n, label) =>
+    el('li', {}, [el('span', { class: `legend-swatch ${cls}`, 'aria-hidden': 'true' }), el('strong', { text: String(n) }), el('span', { text: label })]);
+
+  shell.appendChild(
+    el('section', { class: 'home-hero', 'aria-labelledby': 'home-hero-title' }, [
+      el('div', {}, [
+        el('p', { class: 'hero-kicker', text: 'ELEC0137 closed-book exam' }),
+        el('h1', { class: 'hero-days', id: 'home-hero-title' }, days === 0
+          ? [el('span', { class: 'hero-days-label', text: 'Exam today. You have got this.' })]
+          : [
+              el('span', { class: 'hero-days-num', text: String(days) }),
+              el('span', { class: 'hero-days-label', text: days === 1 ? 'day to the exam' : 'days to the exam' })
+            ]),
+        el('p', { class: 'hero-date', text: 'Thursday 14 January 2027' }),
+        el('div', { class: 'hero-actions' }, [
+          el('a', {
+            class: 'btn btn-lg btn-hero',
+            href: dueCount > 0 ? '#review' : '#review?filter=all',
+            text: dueCount > 0 ? `Review ${dueCount} due ${dueCount === 1 ? 'card' : 'cards'}` : 'Practice all cards'
+          }),
+          el('a', { class: 'btn btn-lg btn-hero-ghost', href: '#mock', text: 'Open Mock Lab' })
+        ])
+      ]),
+      el('div', { class: 'hero-panel' }, [
+        el('div', { class: 'hero-panel-head' }, [
+          el('h2', { class: 'hero-panel-title', text: `Deck mastery, ${all.total} cards` }),
+          el('span', { class: 'hero-panel-pct', text: `${all.pct}%` })
+        ]),
+        buildMasteryBar(all, 'Whole deck'),
+        el('ul', { class: 'mastery-legend' }, [
+          legendItem('is-box3', all.box3, 'Mastered'),
+          legendItem('is-box2', all.box2, 'Learning'),
+          legendItem('is-box1', all.box1, 'Again'),
+          legendItem('is-new', all.fresh, 'New')
+        ])
+      ])
+    ])
+  );
+
+  // Quick actions
+  const actionCard = (href, iconName, tone, title, copy, foot) =>
+    el('a', { class: 'action-card', href }, [
+      el('span', { class: `action-icon${tone ? ` ${tone}` : ''}` }, [icon(ICONS[iconName])]),
+      el('h2', { class: 'action-title', text: title }),
+      el('p', { class: 'action-copy', text: copy }),
+      el('span', { class: 'action-foot' }, [el('span', { text: foot }), el('span', { class: 'btn-arrow', 'aria-hidden': 'true', text: '→' })])
+    ]);
+
+  shell.appendChild(
+    el('section', { 'aria-label': 'Quick actions' }, [
+      el('div', { class: 'action-grid' }, [
+        actionCard(
+          dueCount > 0 ? '#review' : '#review?filter=all',
+          'cards',
+          '',
+          dueCount > 0 ? `${dueCount} ${plural(dueCount, 'card')} due` : 'Nothing due',
+          dueCount > 0 ? 'Short, atomic prompts. Weakest concepts come first.' : 'Everything is scheduled for later. Run a free practice pass instead.',
+          dueCount > 0 ? 'Start review' : 'Practice all'
+        ),
+        actionCard('#mock', 'pencil', 'is-amber', 'Mock Lab', 'Exam-style questions with Apple Pencil answers and marking rubrics.', 'Write answers'),
+        actionCard(
+          `#${lastWeek.id}`,
+          'book',
+          'is-rose',
+          `Continue Week ${lastWeek.number}`,
+          lastWeek.title,
+          'Open week sheet'
+        )
+      ])
+    ])
+  );
+
+  // Week grid
+  shell.appendChild(
+    el('section', { 'aria-labelledby': 'home-weeks-title' }, [
+      el('div', { class: 'section-head' }, [
+        el('h2', { class: 'section-heading', id: 'home-weeks-title', text: 'Weeks' }),
+        el('span', { class: 'section-count', text: `${all.learned} of ${all.total} learned` })
+      ]),
+      el(
+        'div',
+        { class: 'week-grid' },
+        WEEKS.map((w) => {
+          const m = getMastery(w.cards);
+          return el('a', { class: 'week-card', href: `#${w.id}`, 'aria-label': `Week ${w.number}: ${w.title}, ${m.pct}% learned` }, [
+            el('div', { class: 'week-card-head' }, [
+              el('span', { class: 'week-card-num', text: String(w.number).padStart(2, '0') }),
+              el('h3', { class: 'week-card-title', text: w.title })
+            ]),
+            el('div', { class: 'week-card-meta' }, [
+              el('span', {}, [el('strong', { text: String(w.labs.length) }), ` ${plural(w.labs.length, 'lab')}`]),
+              el('span', {}, [el('strong', { text: String(w.tutorials.length) }), ` ${plural(w.tutorials.length, 'tutorial')}`]),
+              el('span', {}, [el('strong', { text: String(w.cards.length) }), ' cards'])
+            ]),
+            buildMasteryBar(m, `Week ${w.number}`),
+            el('div', { class: 'week-card-foot' }, [
+              el('span', { text: `${m.learned} / ${m.total} learned` }),
+              el('span', { class: 'btn-arrow', 'aria-hidden': 'true', text: '→' })
+            ])
+          ]);
+        })
+      )
+    ])
+  );
+
+  // Backup + offline card
+  const stale = isBackupStale();
+  const backupDays = getBackupDaysAgo();
+  const backupLine = appState.lastBackupUtc
+    ? `Last backup ${backupDays === 0 ? 'today' : `${formatDays(backupDays)} ago`}.`
+    : 'No backup yet.';
+  shell.appendChild(
+    el('section', { class: stale ? 'backup-card is-stale' : 'backup-card', 'aria-labelledby': 'home-backup-title' }, [
+      el('span', { class: stale ? 'action-icon is-amber' : 'action-icon' }, [icon(ICONS.shield)]),
+      el('div', { class: 'backup-copy' }, [
+        el('h2', { id: 'home-backup-title', text: 'Progress lives on this iPad' }),
+        el('p', {
+          text: `${backupLine} Add the app to your Home Screen so it works offline, and export a backup before you travel.`
+        })
+      ]),
+      el('div', { class: 'backup-actions' }, [
+        el('button', { type: 'button', class: stale ? 'btn btn-primary' : 'btn', text: 'Export', onClick: triggerExportJson }),
+        el('button', {
+          type: 'button',
+          class: 'btn',
+          text: 'Import',
+          onClick: () => document.getElementById('import-file-input')?.click()
+        })
+      ])
+    ])
+  );
+}
+
+/* ==========================================================================
+   View 1: Week Sheet (#w1..#w7)
    ========================================================================== */
 
 function scrollToSection(sectionId) {
@@ -265,41 +541,80 @@ function renderWeekSheet(weekId) {
   const main = document.getElementById('main-content');
   clearNode(main);
   const week = getWeekById(weekId);
-  document.title = `Week ${week.number}: ${week.title} — ELEC0137`;
+  setLastWeekId(week.id);
+  document.title = `Week ${week.number}: ${week.title}, ELEC0137`;
+  const m = getMastery(week.cards);
 
-  const header = el('header', { class: 'week-header' }, [
-    el('p', { class: 'week-kicker', text: `Week ${week.number} of ${WEEKS.length}` }),
-    el('h1', { class: 'week-title', text: week.title }),
-    el('p', { class: 'week-subtitle', text: week.subtitle }),
-    el('div', { class: 'section-jump', role: 'navigation', 'aria-label': 'Jump to section' }, [
-      el('div', { class: 'section-jump-links' }, [
-        el('button', { type: 'button', class: 'jump-link', text: 'Summary', onClick: () => scrollToSection('sec-summary') }),
-        el('button', { type: 'button', class: 'jump-link', text: `Labs (${week.labs.length})`, onClick: () => scrollToSection('sec-labs') }),
-        el('button', { type: 'button', class: 'jump-link', text: `Tutorials (${week.tutorials.length})`, onClick: () => scrollToSection('sec-tutorials') })
-      ]),
-      el('a', { class: 'btn btn-primary jump-cta', href: `#review?filter=${week.id}`, text: `Practice ${week.shortLabel} (${week.cards.length}) →` })
+  const header = el('header', { class: 'week-header week-hero' }, [
+    el('div', { class: 'week-hero-num', 'aria-hidden': 'true', text: String(week.number).padStart(2, '0') }),
+    el('div', { class: 'week-hero-body' }, [
+      el('p', { class: 'week-kicker', text: `Week ${week.number} of ${WEEKS.length}` }),
+      el('h1', { class: 'week-title', text: week.title }),
+      el('p', { class: 'week-subtitle', text: week.subtitle }),
+      el('div', { class: 'hero-meta-row' }, [
+        el('span', { class: 'stat-chip' }, [el('strong', { text: String(week.labs.length) }), plural(week.labs.length, 'lab')]),
+        el('span', { class: 'stat-chip' }, [el('strong', { text: String(week.tutorials.length) }), plural(week.tutorials.length, 'tutorial')]),
+        el('span', { class: 'stat-chip' }, [el('strong', { text: String(week.cards.length) }), 'cards']),
+        el('span', { class: 'stat-chip is-accent' }, [el('strong', { text: `${m.pct}%` }), 'learned']),
+        el('a', { class: 'btn btn-primary hero-cta', href: `#review?filter=${week.id}` }, [
+          el('span', { text: `Practice ${week.cards.length} cards` }),
+          el('span', { class: 'btn-arrow', 'aria-hidden': 'true', text: '→' })
+        ])
+      ])
     ])
   ]);
   main.appendChild(header);
 
-  // Section 1: Flattened editorial summary (eliminates stacked card-itis)
+  const tabs = [
+    { id: 'sec-summary', label: 'Summary', count: null },
+    { id: 'sec-labs', label: 'Labs', count: week.labs.length },
+    { id: 'sec-tutorials', label: 'Tutorials', count: week.tutorials.length }
+  ];
+  const tabButtons = tabs.map((t, i) =>
+    el(
+      'button',
+      {
+        type: 'button',
+        class: 'jump-link',
+        'aria-current': i === 0 ? 'true' : null,
+        dataset: { target: t.id },
+        onClick: () => scrollToSection(t.id)
+      },
+      [el('span', { text: t.label }), t.count !== null ? el('span', { class: 'jump-count', text: String(t.count) }) : null]
+    )
+  );
+  main.appendChild(
+    el('nav', { class: 'section-tabs', 'aria-label': 'Jump to section' }, [el('div', { class: 'section-tabs-inner' }, tabButtons)])
+  );
+
+  const sectionHead = (title, count) =>
+    el('div', { class: 'section-head' }, [
+      el('h2', { class: 'section-heading', text: title }),
+      count ? el('span', { class: 'section-count', text: count }) : null
+    ]);
+
+  // Section 1: summary cards in a responsive grid
   const summarySec = el('section', { class: 'content-section', id: 'sec-summary' }, [
-    el('h2', { class: 'section-heading', text: 'Summary & Slide-Verified Constants' })
+    sectionHead('Summary and slide-verified constants', `${week.summaryBlocks.length} ${plural(week.summaryBlocks.length, 'topic')}`)
   ]);
 
-  week.summaryBlocks.forEach((blk) => {
-    summarySec.appendChild(
-      el('article', { class: 'summary-group' }, [
-        el('h3', { text: blk.heading }),
-        el('div', { class: 'prose-block' }, [el('ul', {}, blk.bullets.map((b) => el('li', { text: b })))])
-      ])
-    );
-  });
+  summarySec.appendChild(
+    el(
+      'div',
+      { class: 'summary-grid' },
+      week.summaryBlocks.map((blk) =>
+        el('article', { class: 'summary-group' }, [
+          el('h3', { text: blk.heading }),
+          el('div', { class: 'prose-block' }, [el('ul', {}, blk.bullets.map((b) => el('li', { text: b })))])
+        ])
+      )
+    )
+  );
 
   if (week.citedFacts?.length) {
     summarySec.appendChild(
-      el('div', { class: 'summary-group' }, [
-        el('h3', { text: 'Exam-Critical Constants' }),
+      el('div', { class: 'summary-block' }, [
+        el('h3', { text: 'Exam-critical constants' }),
         el(
           'div',
           { class: 'facts-grid' },
@@ -328,23 +643,63 @@ function renderWeekSheet(weekId) {
   }
   main.appendChild(summarySec);
 
-  // Section 2: Interactive Declarative-SVG Labs
+  // Section 2: interactive declarative-SVG labs
   const labsSec = el('section', { class: 'content-section', id: 'sec-labs' }, [
-    el('h2', { class: 'section-heading', text: 'Interactive Labs' })
+    sectionHead('Interactive labs', `${week.labs.length} ${plural(week.labs.length, 'lab')}`)
   ]);
   week.labs.forEach((mountFn) => mountFn(labsSec));
   main.appendChild(labsSec);
 
-  // Section 3: Worked Tutorials
+  // Section 3: worked tutorials
   const tutSec = el('section', { class: 'content-section', id: 'sec-tutorials' }, [
-    el('h2', { class: 'section-heading', text: 'Worked Tutorials' })
+    sectionHead('Worked tutorials', `${week.tutorials.length} ${plural(week.tutorials.length, 'problem')}`)
   ]);
   week.tutorials.forEach((tut) => tutSec.appendChild(createTutorialRevealCard(tut)));
   main.appendChild(tutSec);
+
+  // Prev / next week pager
+  const idx = WEEKS.findIndex((w) => w.id === week.id);
+  const prev = WEEKS[idx - 1];
+  const next = WEEKS[idx + 1];
+  main.appendChild(
+    el('nav', { class: 'week-pager', 'aria-label': 'Previous and next week' }, [
+      prev
+        ? el('a', { class: 'pager-link', href: `#${prev.id}` }, [
+            el('span', { class: 'pager-dir', text: `← Week ${prev.number}` }),
+            el('span', { class: 'pager-title', text: prev.title })
+          ])
+        : null,
+      next
+        ? el('a', { class: 'pager-link is-next', href: `#${next.id}` }, [
+            el('span', { class: 'pager-dir', text: `Week ${next.number} →` }),
+            el('span', { class: 'pager-title', text: next.title })
+          ])
+        : null
+    ])
+  );
+
+  // Scroll-spy: highlight the section tab whose section occupies the reading line
+  if (typeof IntersectionObserver !== 'undefined') {
+    const setActive = (id) => {
+      tabButtons.forEach((b) => {
+        if (b.dataset.target === id) b.setAttribute('aria-current', 'true');
+        else b.removeAttribute('aria-current');
+      });
+    };
+    sectionSpy?.disconnect();
+    sectionSpy = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible[0]) setActive(visible[0].target.id);
+      },
+      { rootMargin: '-30% 0px -60% 0px', threshold: 0 }
+    );
+    [summarySec, labsSec, tutSec].forEach((sec) => sectionSpy.observe(sec));
+  }
 }
 
 /* ==========================================================================
-   View 2 — Review Deck (#review · 3-Box Leitner · Session Queue + Undo)
+   View 2: Review Deck (#review, 3-Box Leitner, Session Queue + Undo)
    ========================================================================== */
 
 function attachSwipeToGrade(cardEl, cardId) {
@@ -454,7 +809,7 @@ function setReviewFilter(nextFilter) {
 function renderReviewDeck(focusTarget = null) {
   const main = document.getElementById('main-content');
   clearNode(main);
-  document.title = 'Review Deck — ELEC0137';
+  document.title = 'Review deck: ELEC0137';
 
   ensureSessionQueue(reviewFilter, false);
 
@@ -462,32 +817,43 @@ function renderReviewDeck(focusTarget = null) {
   main.appendChild(shell);
 
   const header = el('header', { class: 'week-header review-header' }, [
-    el('p', { class: 'week-kicker', text: '3-Box Leitner Spaced Repetition' }),
-    el('h1', { class: 'week-title', text: 'Atomic Recall & Blank-Page Drills' }),
-    el('p', { class: 'week-subtitle', text: 'One concept per card. Again rotates to the back; Good adds 2 days; Easy adds 5 days.' })
+    el('div', {}, [
+      el('p', { class: 'week-kicker', text: 'Spaced repetition' }),
+      el('h1', { class: 'week-title', text: 'Review deck' }),
+      el('p', {
+        class: 'week-subtitle',
+        text: 'One concept per card. Again repeats now, Good returns in 2 days, Easy in 5.'
+      })
+    ])
   ]);
   shell.appendChild(header);
 
   const filterOptions = [
-    { id: 'due', label: `Due (${getFilteredCards('due').length})` },
-    { id: 'all', label: `All (${getAllCards().length})` },
-    ...WEEKS.map((w) => ({ id: w.id, label: `${w.shortLabel} (${w.cards.length})` }))
+    { id: 'due', label: 'Due', count: getFilteredCards('due').length },
+    { id: 'all', label: 'All', count: getAllCards().length },
+    ...WEEKS.map((w) => ({ id: w.id, label: w.shortLabel, count: w.cards.length, title: w.title }))
   ];
 
-  const toolbar = el('div', { class: 'review-toolbar' }, [
-    el(
-      'div',
-      { class: 'filter-pills', role: 'group', 'aria-label': 'Filter review cards' },
-      filterOptions.map((f) =>
-        el('button', {
+  const pills = [];
+  filterOptions.forEach((f, i) => {
+    pills.push(
+      el(
+        'button',
+        {
           type: 'button',
           class: 'filter-tab',
           'aria-pressed': String(reviewFilter === f.id),
-          text: f.label,
+          title: f.title || null,
           onClick: () => setReviewFilter(f.id)
-        })
+        },
+        [el('span', { text: f.label }), el('span', { class: 'filter-count', text: String(f.count) })]
       )
-    )
+    );
+    if (i === 1) pills.push(el('span', { class: 'filter-divider', 'aria-hidden': 'true' }));
+  });
+
+  const toolbar = el('div', { class: 'review-toolbar' }, [
+    el('div', { class: 'filter-pills', role: 'group', 'aria-label': 'Filter review cards' }, pills)
   ]);
   shell.appendChild(toolbar);
   toolbar.querySelector('.filter-tab[aria-pressed="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
@@ -507,10 +873,10 @@ function renderReviewDeck(focusTarget = null) {
     shell.appendChild(
       el('div', { class: 'review-progress-wrap' }, [
         el('div', { class: 'review-progress-meta' }, [
-          el('span', { text: `${completed} / ${reviewSessionTotal} completed` }),
+          el('span', {}, [el('strong', { text: String(completed) }), ` of ${reviewSessionTotal} done`]),
           reviewSessionStreak >= 2
             ? el('span', { class: 'review-streak-pill', text: `${reviewSessionStreak} streak` })
-            : el('span', { text: `${reviewSessionQueue.length} remaining` })
+            : el('span', {}, [el('strong', { text: String(reviewSessionQueue.length) }), ' remaining'])
         ]),
         el(
           'div',
@@ -573,7 +939,7 @@ function renderReviewDeck(focusTarget = null) {
             text: 'Practice all cards',
             onClick: () => setReviewFilter('all')
           }),
-          el('a', { href: '#w1', class: 'btn', text: 'Open Week 1' })
+          el('a', { href: '#home', class: 'btn', text: 'Back to Today' })
         ])
       ])
     );
@@ -592,10 +958,13 @@ function renderReviewDeck(focusTarget = null) {
   const cardEl = el('section', { class: cardClasses.join(' '), id: 'active-review-card' });
   cardEl.appendChild(
     el('div', { class: 'card-meta-row' }, [
-      el('span', { class: 'card-type-pill', text: card.tag.replace(/\s*·\s*/g, ': ') }),
+      el('span', { class: 'card-type-pill' }, [
+        el('span', { class: 'card-week-dot', text: getWeekById(card.weekId)?.shortLabel || '' }),
+        el('span', { text: card.tag.replace(/\s*·\s*/g, ': ') })
+      ]),
       el('div', { class: 'card-meta-stats' }, [
         el('span', { class: 'meta-stat', text: rec ? `Box ${rec.box}` : 'New' }),
-        rec ? el('span', { class: 'meta-stat', text: `${rec.reviews}×` }) : el('span', { class: 'meta-stat', text: 'Box 1' }),
+        rec ? el('span', { class: 'meta-stat', text: `${rec.reviews}×` }) : null,
         el('span', { class: 'meta-stat', text: `${reviewSessionQueue.length} left` })
       ])
     ])
@@ -702,49 +1071,61 @@ function renderReviewDeck(focusTarget = null) {
   const stage = el('div', { class: reviewSessionQueue.length > 1 ? 'review-deck-stage has-more' : 'review-deck-stage' }, [cardEl]);
   shell.appendChild(stage);
 
+  const kbd = (t) => el('kbd', { text: t });
   if (!reviewReveal) {
     shell.appendChild(
       el('div', { class: 'grade-bar-single grade-bar-sticky' }, [
-        el('button', {
-          type: 'button',
-          id: 'btn-reveal-card',
-          class: 'btn btn-primary',
-          text: 'Reveal answer & rubric',
-          onClick: () => {
-            reviewReveal = true;
-            renderReviewDeck('reveal');
-          }
-        })
+        el(
+          'button',
+          {
+            type: 'button',
+            id: 'btn-reveal-card',
+            class: 'btn btn-primary btn-lg',
+            onClick: () => {
+              reviewReveal = true;
+              renderReviewDeck('reveal');
+            }
+          },
+          [el('span', { text: 'Reveal answer' }), el('span', { class: 'keycap', 'aria-hidden': 'true', text: 'Space' })]
+        )
       ])
     );
-    shell.appendChild(el('p', { class: 'kbd-hint', text: 'Tap card or Space to reveal   [ / ] to switch weeks' }));
+    shell.appendChild(
+      el('p', { class: 'kbd-hint' }, [
+        el('span', {}, ['Tap the card or press ', kbd('Space')]),
+        el('span', {}, [kbd('['), ' ', kbd(']'), ' switch weeks'])
+      ])
+    );
   } else {
+    const gradeBtn = (id, cls, key, label, sub, grade) =>
+      el(
+        'button',
+        {
+          type: 'button',
+          id,
+          class: `btn ${cls}`,
+          'aria-label': `${label}, ${sub} (key ${key})`,
+          onClick: () => handleGrade(card.id, grade)
+        },
+        [
+          el('span', { class: 'grade-key', 'aria-hidden': 'true', text: key }),
+          el('span', { class: 'grade-label', text: label }),
+          el('span', { class: 'grade-sub', text: sub })
+        ]
+      );
     shell.appendChild(
       el('div', { class: 'grade-bar grade-bar-sticky', role: 'group', 'aria-label': 'Grade card' }, [
-        el('button', {
-          type: 'button',
-          id: 'btn-grade-again',
-          class: 'btn btn-again',
-          text: '1 Again',
-          onClick: () => handleGrade(card.id, 'again')
-        }),
-        el('button', {
-          type: 'button',
-          id: 'btn-grade-good',
-          class: 'btn btn-good',
-          text: '2 Good (+2d)',
-          onClick: () => handleGrade(card.id, 'good')
-        }),
-        el('button', {
-          type: 'button',
-          id: 'btn-grade-easy',
-          class: 'btn btn-easy',
-          text: '3 Easy (+5d)',
-          onClick: () => handleGrade(card.id, 'easy')
-        })
+        gradeBtn('btn-grade-again', 'btn-again', '1', 'Again', 'this session', 'again'),
+        gradeBtn('btn-grade-good', 'btn-good', '2', 'Good', 'in 2 days', 'good'),
+        gradeBtn('btn-grade-easy', 'btn-easy', '3', 'Easy', 'in 5 days', 'easy')
       ])
     );
-    shell.appendChild(el('p', { class: 'kbd-hint', text: 'Swipe left (Again) / right (Good)   or press 1 / 2 / 3' }));
+    shell.appendChild(
+      el('p', { class: 'kbd-hint' }, [
+        el('span', {}, ['Swipe left for Again, right for Good']),
+        el('span', {}, ['Keys ', kbd('1'), ' ', kbd('2'), ' ', kbd('3')])
+      ])
+    );
   }
 
   // Preserve keyboard/VoiceOver focus across Reveal & Grade DOM swaps ([S6], [P3], [O6])
@@ -876,7 +1257,7 @@ function handleImportFile(file) {
    ========================================================================== */
 
 function parseHash() {
-  const raw = (window.location.hash || '#w1').replace(/^#/, '').trim();
+  const raw = (window.location.hash || '#home').replace(/^#/, '').trim();
   const [base, query = ''] = raw.split('?');
   if (base === 'mock') return { view: 'mock' };
   if (base === 'review') {
@@ -886,7 +1267,7 @@ function parseHash() {
     return { view: 'review', filter: valid ? f : 'due' };
   }
   if (WEEKS.some((w) => w.id === base)) return { view: base };
-  return { view: 'w1' };
+  return { view: 'home' };
 }
 
 function route() {
@@ -894,7 +1275,10 @@ function route() {
   renderTopNav(parsed.view);
   const main = document.getElementById('main-content');
   main?.classList.toggle('is-wide', parsed.view === 'mock');
+  document.body.classList.toggle('has-thumb-bar', parsed.view === 'review');
   if (parsed.view !== 'mock') teardownMockWorkbench();
+  sectionSpy?.disconnect();
+  sectionSpy = null;
 
   try {
     if (parsed.view === 'mock') {
@@ -905,6 +1289,8 @@ function route() {
       if (filterChanged) reviewReveal = false;
       ensureSessionQueue(reviewFilter, filterChanged);
       renderReviewDeck();
+    } else if (parsed.view === 'home') {
+      renderHome(main);
     } else {
       renderWeekSheet(parsed.view);
     }
@@ -913,8 +1299,8 @@ function route() {
     main.appendChild(
       el('section', { class: 'surface-card' }, [
         el('h1', { class: 'section-heading', text: 'This view could not render' }),
-        el('p', { class: 'prose-block', text: `Reason: ${err?.message || 'Unexpected rendering error.'} Return to Week 1 or reload the page.` }),
-        el('a', { href: '#w1', class: 'btn btn-primary', text: 'Return to Week 1' })
+        el('p', { class: 'prose-block', text: `Reason: ${err?.message || 'Unexpected rendering error.'} Return to Today or reload the page.` }),
+        el('a', { href: '#home', class: 'btn btn-primary', text: 'Return to Today' })
       ])
     );
   }
@@ -1136,6 +1522,17 @@ function bootstrap() {
     e.target.value = '';
   });
   document.getElementById('btn-print-sheet')?.addEventListener('click', () => window.print());
+
+  // Keep --topbar-h in sync with the real bar height (it becomes two rows on narrow screens)
+  const topBar = document.querySelector('.top-bar');
+  if (topBar) {
+    const syncTopbar = () => {
+      document.documentElement.style.setProperty('--topbar-h', `${Math.round(topBar.getBoundingClientRect().height)}px`);
+    };
+    syncTopbar();
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(syncTopbar).observe(topBar);
+    else window.addEventListener('resize', syncTopbar);
+  }
 
   window.addEventListener('hashchange', route);
   registerKeyboardShortcuts();

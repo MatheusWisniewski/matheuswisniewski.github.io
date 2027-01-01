@@ -181,7 +181,7 @@ function mountLab2CidrSlicer(container) {
     options: [
       { label: 'W4 Q4 (192.168.1.128/25)', value: '192.168.1.128/25' },
       { label: 'W4 Q5 (10.0.4.0/24)', value: '10.0.4.0/24' },
-      { label: 'Small Rack (/26 · 64 IPs)', value: '10.0.1.64/26' }
+      { label: 'Small Rack (/26, 64 IPs)', value: '10.0.1.64/26' }
     ],
     onChange: (val) => {
       const [ip, p] = val.split('/');
@@ -298,8 +298,8 @@ function mountLab3OspfDijkstra(container) {
     label: 'Routing Protocol (W4 Q5a vs Q5c)',
     value: 'ospf',
     options: [
-      { label: 'OSPF (Link Cost · Q5a/b)', value: 'ospf' },
-      { label: 'BGP (AS-Hop Count · Q5c)', value: 'bgp' }
+      { label: 'OSPF (Link Cost, Q5a/b)', value: 'ospf' },
+      { label: 'BGP (AS-Hop Count, Q5c)', value: 'bgp' }
     ],
     onChange: (v) => {
       state.protocol = v;
@@ -499,7 +499,7 @@ export const week4 = {
     { label: 'Two-Way Offset & Delay', value: '[(t₂−t₁) ∓ (t₄−t₃)] / 2', note: 'Cancels symmetric delay; error = asymmetry / 2 (Slides 13–14)' },
     { label: '2024-01-01 00:10:00.050 (Q2)', value: '1,704,067,800 s + 50 ms', note: '19,723 days (13 leap yrs); +27 leap s → 1,704,067,827 s TAI' },
     { label: 'PTP 3-Tier Roles (Q3)', value: 'GM → BC/TC → OC', note: 'Hardware MAC/PHY timestamps → ns to µs relative accuracy' },
-    { label: '192.168.1.128–255 (Q4)', value: '128 IPs · /25', note: 'Mask 255.255.255.128 · CIDR 192.168.1.128/25' },
+    { label: '192.168.1.128–255 (Q4)', value: '128 IPs, /25', note: 'Mask 255.255.255.128, CIDR 192.168.1.128/25' },
     { label: 'OSPF vs BGP in DCs', value: 'Dijkstra vs Best-Route', note: 'BGP avoids OSPF link-state flooding at hyperscale (Meta)' }
   ],
 
@@ -573,7 +573,7 @@ export const week4 = {
       id: 'w4.fact.lpm-qos.01',
       weekId: 'w4',
       type: 'qa',
-      tag: 'Routing · W4 Q5 & Slide 8',
+      tag: 'Routing: W4 Q5 & Slide 8',
       prompt: 'How does a router choose between overlapping prefixes in its forwarding table?',
       answer: 'Longest-Prefix Match (LPM): the matching entry with the longest subnet mask (/N, most specific prefix) always wins.'
     },
@@ -581,7 +581,7 @@ export const week4 = {
       id: 'w4.fact.table-fields.01',
       weekId: 'w4',
       type: 'qa',
-      tag: 'Routing · Slide 9',
+      tag: 'Routing: Slide 9',
       prompt: 'What do the Interface, QoS, and Filter columns in a router forwarding table control?',
       answer: 'Interface selects the physical egress port; QoS maps packets to priority queues/DSCP classes; Filter applies ACL/firewall permit or drop rules.'
     },
@@ -589,7 +589,7 @@ export const week4 = {
       id: 'w4.fact.ptp-msgs.01',
       weekId: 'w4',
       type: 'qa',
-      tag: 'PTP · Slides 20–22',
+      tag: 'PTP: Slides 20–22',
       prompt: 'What are the 4 PTP two-way messages that collect timestamps t₁, t₂, t₃, t₄?',
       answer: 'Master sends Sync (t₁) → Subordinate records t₂ → Subordinate sends Delay_Req (t₃) → Master records t₄ and returns it in Delay_Resp.'
     },
@@ -597,7 +597,7 @@ export const week4 = {
       id: 'w4.fact.ptp-followup.01',
       weekId: 'w4',
       type: 'qa',
-      tag: 'PTP · Slide 21',
+      tag: 'PTP: Slide 21',
       prompt: 'Why do 2-step PTP clocks send a Follow_Up message after Sync?',
       answer: 'Hardware records the exact departure timestamp t₁ as Sync leaves the PHY, then sends t₁ in the separate Follow_Up packet instead of modifying Sync on the fly.'
     },
@@ -605,7 +605,7 @@ export const week4 = {
       id: 'w4.draw.ptp-3tier.01',
       weekId: 'w4',
       type: 'blank-page',
-      tag: 'Blank-Page Draw · W4 Q3',
+      tag: 'Blank-Page Draw: W4 Q3',
       prompt: 'Draw a 3-tier Cloud Data Centre synchronized with PTP, labeling GM, BC/TC switches, and OC servers.',
       rubric: [
         'GPS/Atomic Grandmaster (GM) at Core tier',
@@ -617,7 +617,7 @@ export const week4 = {
       id: 'w4.fact.ptp-accuracy.01',
       weekId: 'w4',
       type: 'qa',
-      tag: 'PTP · W4 Q3',
+      tag: 'PTP: W4 Q3',
       prompt: 'What clock synchronization accuracy does hardware-timestamped PTP achieve in a data centre?',
       answer: 'Nanosecond to sub-microsecond relative accuracy (by timestamping at the MAC/PHY layer to eliminate OS/software jitter).'
     },
@@ -625,7 +625,7 @@ export const week4 = {
       id: 'w4.draw.twoway-sync.01',
       weekId: 'w4',
       type: 'blank-page',
-      tag: 'Blank-Page Draw · W4 Q1',
+      tag: 'Blank-Page Draw: W4 Q1',
       prompt: 'Draw the PTP two-way timestamping ladder diagram (t₁, t₂, t₃, t₄) between Master and Subordinate.',
       rubric: [
         'Downward Sync arrow from Master (t₁) to Subordinate (t₂)',
@@ -637,15 +637,15 @@ export const week4 = {
       id: 'w4.fact.ptp-eqs.01',
       weekId: 'w4',
       type: 'qa',
-      tag: 'Formula · W4 Q1',
+      tag: 'Formula: W4 Q1',
       prompt: 'Write the PTP two-way propagation delay d̂ and clock offset θ̂ formulas from t₁, t₂, t₃, t₄.',
-      answer: 'Delay d̂ = [(t₂ − t₁) + (t₄ − t₃)] / 2 · Offset θ̂ = [(t₂ − t₁) − (t₄ − t₃)] / 2 (assumes symmetric path delay).'
+      answer: 'Delay d̂ = [(t₂ − t₁) + (t₄ − t₃)] / 2, Offset θ̂ = [(t₂ − t₁) − (t₄ − t₃)] / 2 (assumes symmetric path delay).'
     },
     {
       id: 'w4.fact.oneway-freq.01',
       weekId: 'w4',
       type: 'qa',
-      tag: 'Formula · W4 Q1',
+      tag: 'Formula: W4 Q1',
       prompt: 'How can a Subordinate synchronize clock frequency using only one-way Sync messages?',
       answer: 'Take two Sync timestamps: f_sub / f_master = (t₂\' − t₂) / (t₁\' − t₁). Constant propagation delay d cancels out in the difference.'
     },
@@ -653,7 +653,7 @@ export const week4 = {
       id: 'w4.cmp.ospf-bgp.01',
       weekId: 'w4',
       type: 'compare',
-      tag: 'Compare · Slides 19–25',
+      tag: 'Compare: Slides 19–25',
       prompt: 'Compare OSPF vs. BGP for routing inside large Cloud Data Centres.',
       headers: ['Dimension', 'OSPF (Link-State)', 'BGP (Path-Vector)'],
       rows: [
@@ -666,7 +666,7 @@ export const week4 = {
       id: 'w4.cmp.bc-tc.01',
       weekId: 'w4',
       type: 'compare',
-      tag: 'Compare · PTP Slide 23',
+      tag: 'Compare: PTP Slide 23',
       prompt: 'Compare PTP Boundary Clocks (BC) vs. Transparent Clocks (TC).',
       headers: ['Clock Type', 'Mechanism', 'Key Benefit'],
       rows: [
@@ -678,7 +678,7 @@ export const week4 = {
       id: 'w4.fact.ecmp.01',
       weekId: 'w4',
       type: 'qa',
-      tag: 'ECMP · Routing Slide 18',
+      tag: 'ECMP: Routing Slide 18',
       prompt: 'Why does ECMP hash packet 5-tuple headers instead of spraying packets round-robin across Spine switches?',
       answer: 'Per-flow hashing keeps all packets of a TCP flow on the same path, preventing out-of-order delivery and spurious TCP retransmissions.'
     },
@@ -686,7 +686,7 @@ export const week4 = {
       id: 'w4.fact.q2-leap.01',
       weekId: 'w4',
       type: 'qa',
-      tag: 'UTC vs TAI · W4 Q2',
+      tag: 'UTC vs TAI: W4 Q2',
       prompt: 'Why do UTC and TAI diverge over time?',
       answer: 'TAI (International Atomic Time) ticks continuously without leap seconds; UTC inserts leap seconds to stay aligned with Earth\'s irregular rotation (+27 leap seconds from 1972 to 2024).'
     },
@@ -694,7 +694,7 @@ export const week4 = {
       id: 'w4.fact.leap-years.01',
       weekId: 'w4',
       type: 'qa',
-      tag: 'Calendar · W4 Q2',
+      tag: 'Calendar: W4 Q2',
       prompt: 'How many leap years occurred between 1970-01-01 and 2024-01-01 (and total days)?',
       answer: '13 leap years (1972, 1976, …, 2020) → 54 × 365 + 13 = 19,723 days.'
     },
@@ -702,7 +702,7 @@ export const week4 = {
       id: 'w4.fact.delivery-schemes.01',
       weekId: 'w4',
       type: 'qa',
-      tag: 'Delivery · Slides 10–12',
+      tag: 'Delivery: Slides 10–12',
       prompt: 'Distinguish Unicast, Multicast, and Anycast delivery in one line each.',
       answer: 'Unicast: 1 → 1 specific host. Multicast: 1 → all hosts in a subscribed group. Anycast: 1 → the single nearest host sharing an address (e.g., DNS/CDN).'
     },
@@ -710,7 +710,7 @@ export const week4 = {
       id: 'w4.fact.cidr-slash25.01',
       weekId: 'w4',
       type: 'qa',
-      tag: 'CIDR · W4 Q4',
+      tag: 'CIDR: W4 Q4',
       prompt: 'What CIDR prefix and subnet mask cover 192.168.1.128 to 192.168.1.255 (128 IPs)?',
       answer: '192.168.1.128/25 with subnet mask 255.255.255.128 (32 − log₂(128) = /25).'
     }

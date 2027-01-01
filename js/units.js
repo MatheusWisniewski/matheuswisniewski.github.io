@@ -248,7 +248,7 @@ export function calcTopologyMetrics({
           degree: '4 (max)',
           links: '2n(n − 1)'
         },
-        slideRef: 'Slide 14 · Tut Q4 & Q7'
+        slideRef: 'Slide 14, Tut Q4 & Q7'
       };
     }
     case 'torus2d': {
@@ -292,10 +292,10 @@ export function calcTopologyMetrics({
           links: dd * nodes,
           formulas: {
             nodes: 'N = kᵈ',
-            diameter: 'd · ⌊k / 2⌋',
-            bisectionBw: '2 · kᵈ⁻¹',
+            diameter: 'd × ⌊k / 2⌋',
+            bisectionBw: '2 × kᵈ⁻¹',
             degree: '2d',
-            links: 'd · kᵈ'
+            links: 'd × kᵈ'
           },
           slideRef: 'Slides 18–19 (mod k)'
         };
@@ -316,9 +316,9 @@ export function calcTopologyMetrics({
           diameter: 'd(k − 1)',
           bisectionBw: 'kᵈ⁻¹',
           degree: '2d (max)',
-          links: 'N·d − d·kᵈ⁻¹'
+          links: 'N×d − d×kᵈ⁻¹'
         },
-        slideRef: 'Slide 19 · Tut Q4'
+        slideRef: 'Slide 19, Tut Q4'
       };
     }
     case 'hypercube': {
@@ -338,7 +338,7 @@ export function calcTopologyMetrics({
           diameter: 'd = log₂ N',
           bisectionBw: '2ᵈ⁻¹ = N / 2',
           degree: 'd = log₂ N',
-          links: '(N · log₂ N) / 2'
+          links: '(N × log₂ N) / 2'
         },
         slideRef: 'Slide 17'
       };
@@ -484,7 +484,7 @@ export const INTEL_45NM_LAYERS = Object.freeze([
 export function calcOnChipWireResistance({
   layerId = 'M8',
   lengthCm = 4,
-  resistivityOhmM = 1.68e-8 // Bulk copper at 20°C (1.68e-8 Ω·m)
+  resistivityOhmM = 1.68e-8 // Bulk copper at 20°C (1.68e-8 Ω×m)
 } = {}) {
   const layer = INTEL_45NM_LAYERS.find((l) => l.id === layerId) || INTEL_45NM_LAYERS[0];
   const lengthM = lengthCm * 1e-2;
