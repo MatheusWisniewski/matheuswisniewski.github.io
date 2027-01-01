@@ -7,14 +7,14 @@
 
 const API_KEY_STORAGE = 'elec0137.geminiKey.v1';
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
-// Current free-tier multimodal models (Dec 2026); fast Flash-Lite first, auto-fallback on 404/429
+// Current free-tier multimodal models (Dec 2026); strongest handwriting vision first, auto-fallback on 404/429
 export const GEMINI_MODELS = [
-  'gemini-3.5-flash-lite',
   'gemini-helium',
   'gemini-3.8-flash',
+  'gemini-3.5-flash-lite',
   'gemini-4-hydrogen'
 ];
-const REQUEST_TIMEOUT_MS = 45_000;
+const REQUEST_TIMEOUT_MS = 60_000;
 
 export function getSavedGeminiKey() {
   try {
@@ -135,7 +135,7 @@ export async function assessHandwritingWithGemini({ pngDataUrl, question, userTy
         return {
           ok: false,
           code: 'TIMEOUT',
-          error: `Gemini (${model}) took over 45s to respond. Retry in a moment or use the offline Scribble check.`
+          error: `Gemini (${model}) took over 60s to respond. Retry in a moment or use the offline Scribble check.`
         };
       }
       return {
