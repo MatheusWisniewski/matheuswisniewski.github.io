@@ -168,14 +168,14 @@ function mountLab1CacheSim(container) {
     clearNode(metricsHost);
     metricsHost.appendChild(createMetricBox('Cache Hits', `${sim.hits} / ${trace.length}`, `Hit Ratio = ${fmtPercent(sim.hitRate, 1)}`, 'is-primary'));
     metricsHost.appendChild(createMetricBox('Cache Misses', `${sim.misses} / ${trace.length}`, `Miss Ratio = ${fmtPercent(sim.missRate, 1)}`, 'is-amber'));
-    metricsHost.appendChild(createMetricBox('AMAT (extra · 1/50ns)', `${fmtNumber(amat, 2)} ns`, 'T_hit + MissRate × T_miss'));
+    metricsHost.appendChild(createMetricBox('AMAT (extra, 1/50ns)', `${fmtNumber(amat, 2)} ns`, 'T_hit + MissRate × T_miss'));
 
     clearNode(workingHost);
     workingHost.appendChild(
       createWorkingPanel(
         'Policy Comparison & LRU O(1) Implementation (Slides 41–47)',
         [
-          `All policies at capacity ${state.capacity}: ${cmp.join('  ·  ')}`,
+          `All policies at capacity ${state.capacity}: ${cmp.join('    ')}`,
           `Slide 42 Check (Capacity 4 on D,B,C,A,D,E,F,B,D,E,C,A): LRU = 3/12 hits (25%), FIFO = 2/12 hits (16.7%).`,
           `LRU Data Structure [Slides 44–47]: Hash Map (O(1) lookup) + Doubly-Linked List (promote hit to MRU head in O(1); evict LRU tail in O(1)).`
         ],
@@ -348,11 +348,11 @@ export const week7 = {
   ],
 
   citedFacts: [
-    { label: '5 Caching Benefits', value: 'Perf · IOPS · Load · Cost · Predict.', note: 'All 5 listed on Slide 13' },
+    { label: '5 Caching Benefits', value: 'Perf, IOPS, Load, Cost, Predict.', note: 'All 5 listed on Slide 13' },
     { label: 'CPU–Memory Gap', value: 'CPU >20× DRAM', note: 'SRAM faster than DRAM but ~100× more expensive (Slide 24)' },
-    { label: '3 Cache Setups', value: 'Side · Embedded · Front', note: 'Cache-aside, internal, or transparent proxy (Slides 17–20)' },
-    { label: 'LRU Implementation', value: 'Hash Map + DLL · O(1)', note: 'Slide 42 trace (cap 4): LRU 3/12 vs FIFO 2/12 (Slides 44–47)' },
-    { label: 'CDN Admission (Slide 66)', value: 'LCE · Random · Prob · Central.', note: 'Crucial when content population >> cache storage (Slides 66–67)' },
+    { label: '3 Cache Setups', value: 'Side, Embedded, Front', note: 'Cache-aside, internal, or transparent proxy (Slides 17–20)' },
+    { label: 'LRU Implementation', value: 'Hash Map + DLL, O(1)', note: 'Slide 42 trace (cap 4): LRU 3/12 vs FIFO 2/12 (Slides 44–47)' },
+    { label: 'CDN Admission (Slide 66)', value: 'LCE, Random, Prob, Central.', note: 'Crucial when content population >> cache storage (Slides 66–67)' },
     { label: 'Real-World Edge CDN', value: 'Fastly (Slide 68)', note: 'Caching + compute at the edge of the Internet' }
   ],
 
@@ -378,7 +378,7 @@ export const week7 = {
       id: 'w7.cmp.setups.01',
       weekId: 'w7',
       type: 'compare',
-      tag: 'Compare · Slides 17–20',
+      tag: 'Compare: Slides 17–20',
       prompt: 'Compare At-the-Side, Embedded, and In-Front caching architectures.',
       headers: ['Setup', 'Placement', 'Key Behavior'],
       rows: [
@@ -391,7 +391,7 @@ export const week7 = {
       id: 'w7.draw.lru-dll.01',
       weekId: 'w7',
       type: 'blank-page',
-      tag: 'Blank-Page Draw · Slides 44–45',
+      tag: 'Blank-Page Draw: Slides 44–45',
       prompt: 'Draw the O(1) LRU cache data structure combining a Hash Map and a Doubly-Linked List.',
       rubric: [
         'Hash Map mapping keys → pointers to Doubly-Linked List nodes (O(1) lookup)',
@@ -403,7 +403,7 @@ export const week7 = {
       id: 'w7.fact.lru-ops.01',
       weekId: 'w7',
       type: 'qa',
-      tag: 'LRU Ops · Slides 46–47',
+      tag: 'LRU Ops: Slides 46–47',
       prompt: 'In an O(1) LRU cache, what happens on (a) a Cache Hit and (b) a Cache Miss when full?',
       answer: 'Hit: look up node in Hash Map, unlink it, and move it to the MRU head. Full Miss: remove the LRU tail node, delete its Hash Map key, and insert the new node at MRU head.'
     },
@@ -411,7 +411,7 @@ export const week7 = {
       id: 'w7.cmp.fifo-lru-lfu.01',
       weekId: 'w7',
       type: 'compare',
-      tag: 'Compare · Slides 40–47',
+      tag: 'Compare: Slides 40–47',
       prompt: 'Compare FIFO, LRU, and LFU cache eviction policies.',
       headers: ['Policy', 'Evicts', 'Key Trade-Off'],
       rows: [
@@ -424,7 +424,7 @@ export const week7 = {
       id: 'w7.fact.belady.01',
       weekId: 'w7',
       type: 'qa',
-      tag: 'Eviction · Slide 41',
+      tag: 'Eviction: Slide 41',
       prompt: 'What is Belady\'s anomaly, and which policy exhibits it?',
       answer: 'Increasing cache capacity actually causes MORE cache misses on certain traces. FIFO can suffer Belady\'s anomaly (LRU does not, because it has the stack property).'
     },
@@ -432,7 +432,7 @@ export const week7 = {
       id: 'w7.fact.benefits.01',
       weekId: 'w7',
       type: 'qa',
-      tag: 'Benefits · Slide 13',
+      tag: 'Benefits: Slide 13',
       prompt: 'State the 5 benefits of caching highlighted on Slide 13.',
       answer: '1. Faster app performance (RAM >> disk/SSD), 2. Higher read throughput/IOPS, 3. Lower backend load, 4. Lower total system cost, 5. Predictable latency during spikes.'
     },
@@ -440,7 +440,7 @@ export const week7 = {
       id: 'w7.fact.consistency.01',
       weekId: 'w7',
       type: 'qa',
-      tag: 'Consistency · Caching',
+      tag: 'Consistency: Caching',
       prompt: 'Compare TTL vs. explicit invalidation for handling cache staleness.',
       answer: 'TTL auto-expires keys after a fixed window (simple, bounded staleness); explicit invalidation purges/updates keys immediately on writes (stronger freshness, higher coordination cost).'
     },
@@ -448,7 +448,7 @@ export const week7 = {
       id: 'w7.fact.admission.01',
       weekId: 'w7',
       type: 'qa',
-      tag: 'CDN Admission · Slide 66',
+      tag: 'CDN Admission: Slide 66',
       prompt: 'Why are cache admission policies needed in distributed CDNs?',
       answer: 'When the content population is much larger than cache capacity (long tail / one-hit wonders), admitting every request thrashes the cache and evicts genuinely hot items.'
     },
@@ -456,7 +456,7 @@ export const week7 = {
       id: 'w7.fact.admission-lce-rand.01',
       weekId: 'w7',
       type: 'qa',
-      tag: 'CDN Admission · Slide 67',
+      tag: 'CDN Admission: Slide 67',
       prompt: 'Compare Leave Copy Everywhere (LCE) vs. Random (1-node) CDN admission.',
       answer: 'LCE caches an object at every hop along the delivery path (high redundancy, wastes space); Random caches it at just 1 randomly chosen node along the path.'
     },
@@ -464,7 +464,7 @@ export const week7 = {
       id: 'w7.fact.admission-prob-cent.01',
       weekId: 'w7',
       type: 'qa',
-      tag: 'CDN Admission · Slide 67',
+      tag: 'CDN Admission: Slide 67',
       prompt: 'How do Probabilistic and Centrality/Closeness CDN admission policies decide where to cache?',
       answer: 'Probabilistic admits each object with probability p (filtering one-hit wonders); Centrality/Closeness places copies at topologically central hubs or edge PoPs closest to users.'
     }

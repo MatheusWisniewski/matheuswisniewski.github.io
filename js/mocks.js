@@ -184,7 +184,7 @@ export const MOCK_TEMPLATES = [
       return {
         id: this.id,
         weekId: this.weekId,
-        code: `Mock W1 · InfiniBand Q1 (#${seed})`,
+        code: `Mock W1: InfiniBand Q1 (#${seed})`,
         title: 'InfiniBand Link Goodput & Framing Overhead',
         marks: this.marks,
         prompt: `An InfiniBand ${p.name} link uses ${p.enc} line coding and transmits ${payloadBytes}-byte payloads ${crossSubnet ? 'across subnets (include 40 B GRH)' : 'within the same subnet (no GRH)'}. Calculate (a) the effective line rate after coding, (b) the total packet size in bytes, and (c) the resulting payload goodput in Gb/s.`,
@@ -230,7 +230,7 @@ export const MOCK_TEMPLATES = [
       return {
         id: this.id,
         weekId: this.weekId,
-        code: `Mock W1 · Intra-Rack Latency Q2 (#${seed})`,
+        code: `Mock W1: Intra-Rack Latency Q2 (#${seed})`,
         title: 'Intra-Rack Optical Transfer Latency Breakdown',
         marks: this.marks,
         prompt: `Two servers in the same rack transfer a ${payloadKB} KB (${payloadKB * 1000} B, decimal KB) message through a store-and-forward Top-of-Rack switch over two ${fiberMeters} m optical fiber links (v = 2×10⁸ m/s). Each server has a 64-bit NIC clocked at 156.25 MHz (10 Gb/s). Find (a) total fiber propagation delay in ns, (b) total store-and-forward serialization delay (2 hops) in µs, and (c) total end-to-end latency in µs.`,
@@ -269,7 +269,7 @@ export const MOCK_TEMPLATES = [
       return {
         id: this.id,
         weekId: this.weekId,
-        code: `Mock W2 · 3-Stage Clos Q3 (#${seed})`,
+        code: `Mock W2: 3-Stage Clos Q3 (#${seed})`,
         title: '3-Stage Clos Cross-Connect & Lee Blocking Probability',
         marks: this.marks,
         prompt: `Design a 3-stage ${N}×${N} digital cross-connect using Stage-1 blocks with n = ${n} inputs each and a ${conc}:1 concentration ratio (so k = ${k} centre switches). Given internal link occupancy p = ${p}, compute (a) the number of Stage-1 switches (r = N/n), (b) total cross-points across all 3 stages, and (c) the Lee blocking probability P_B = [1 − (1 − p)²]^k (as a decimal 0–1).`,
@@ -313,7 +313,7 @@ export const MOCK_TEMPLATES = [
       return {
         id: this.id,
         weekId: this.weekId,
-        code: `Mock W2 · Topologies Q4/Q7 (#${seed})`,
+        code: `Mock W2: Topologies Q4/Q7 (#${seed})`,
         title: `Direct Network Metrics: ${sc.label}`,
         marks: this.marks,
         prompt: `Consider a ${sc.label} (N = ${m.nodes} nodes, unit-bandwidth bidirectional links). Determine (a) maximum node degree, (b) network diameter (worst-case hops), and (c) bisection bandwidth (number of links cut across an equal 50/50 split).`,
@@ -351,18 +351,18 @@ export const MOCK_TEMPLATES = [
       return {
         id: this.id,
         weekId: this.weekId,
-        code: `Mock W3 · Electrical Limits Q5/Q6 (#${seed})`,
+        code: `Mock W3: Electrical Limits Q5/Q6 (#${seed})`,
         title: 'On-Chip Copper Wire Resistance & LVDS Link Power',
         marks: this.marks,
-        prompt: `(a) Calculate the low-frequency DC resistance (in Ω) of a ${lenCm} cm Intel 45 nm M8 copper wire (width = ${rRes.layer.wNm} nm, thickness = ${rRes.layer.tNm} nm, bulk Cu ρ = 1.68×10⁻⁸ Ω·m). (b) A differential LVDS PCB link drives a ${swingMv} mV swing across a ${pRes.rDiffOhm} Ω differential load (Z₀ = ${z0Ohm} Ω). Calculate the static power dissipated in mW.`,
-        diagramHint: 'Write R = ρL / (W·t) in SI metres, and P = V_swing² / R_diff for differential LVDS.',
+        prompt: `(a) Calculate the low-frequency DC resistance (in Ω) of a ${lenCm} cm Intel 45 nm M8 copper wire (width = ${rRes.layer.wNm} nm, thickness = ${rRes.layer.tNm} nm, bulk Cu ρ = 1.68×10⁻⁸ Ω×m). (b) A differential LVDS PCB link drives a ${swingMv} mV swing across a ${pRes.rDiffOhm} Ω differential load (Z₀ = ${z0Ohm} Ω). Calculate the static power dissipated in mW.`,
+        diagramHint: 'Write R = ρL / (W×t) in SI metres, and P = V_swing² / R_diff for differential LVDS.',
         checkpoints: [
           { key: 'r', label: '(a) Wire DC resistance (Ω)', unit: 'ohm', placeholder: 'e.g. 2333', type: 'number', expected: rRes.resistanceOhm, tolerancePct: 2, marks: 5, formatExpected: `${fmtNumber(rRes.resistanceOhm, 1)} Ω` },
           { key: 'p', label: '(b) LVDS link power (mW)', unit: 'mw', placeholder: 'e.g. 1.225', type: 'number', expected: pRes.powerMw, tolerancePct: 2, marks: 5, formatExpected: `${fmtNumber(pRes.powerMw, 3)} mW` }
         ],
         steps: [
           `Cross-section area A = (${rRes.layer.wNm}×10⁻⁹ m) × (${rRes.layer.tNm}×10⁻⁹ m) = ${(rRes.areaM2 * 1e12).toFixed(4)}×10⁻¹² m².`,
-          `R = (1.68×10⁻⁸ Ω·m × ${lenCm * 1e-2} m) / A = ${fmtNumber(rRes.resistanceOhm, 1)} Ω.`,
+          `R = (1.68×10⁻⁸ Ω×m × ${lenCm * 1e-2} m) / A = ${fmtNumber(rRes.resistanceOhm, 1)} Ω.`,
           `LVDS static power P = V_swing² / R_diff = (${swingMv / 1000} V)² / ${pRes.rDiffOhm} Ω = ${fmtNumber(pRes.powerMw, 3)} mW.`
         ],
         rubric: [
@@ -387,7 +387,7 @@ export const MOCK_TEMPLATES = [
       return {
         id: this.id,
         weekId: this.weekId,
-        code: `Mock W4 · Time Sync Q1 (#${seed})`,
+        code: `Mock W4: Time Sync Q1 (#${seed})`,
         title: 'Optical WAN Propagation Delay & Two-Way PTP Asymmetry Error',
         marks: this.marks,
         prompt: `A master clock in London synchronizes a subordinate clock ${distKm} km away over optical fiber (v = 2×10⁸ m/s). (a) What is the one-way propagation delay in ms? (b) If the forward and reverse paths differ by ${asymMs} ms (asymmetry Δ = ${asymMs} ms), what residual clock offset error (in ms) remains after standard two-way NTP/PTP timestamping?`,
@@ -426,7 +426,7 @@ export const MOCK_TEMPLATES = [
       return {
         id: this.id,
         weekId: this.weekId,
-        code: `Mock W4 · IPv4 CIDR Q4 (#${seed})`,
+        code: `Mock W4: IPv4 CIDR Q4 (#${seed})`,
         title: 'IPv4 Address Range to CIDR Notation & Subnet Mask',
         marks: this.marks,
         prompt: `An organization is assigned the contiguous IPv4 block from ${res.networkAddress} through ${res.broadcastAddress} (inclusive). Determine (a) the total number of IP addresses in the block, (b) the CIDR notation (a.b.c.d/p), and (c) the dotted-decimal subnet mask.`,
@@ -484,7 +484,7 @@ export const MOCK_TEMPLATES = [
       return {
         id: this.id,
         weekId: this.weekId,
-        code: `Mock W4 · OSPF Dijkstra Q5 (#${seed})`,
+        code: `Mock W4: OSPF Dijkstra Q5 (#${seed})`,
         title: 'OSPF Shortest-Path Tree from R1 to R4',
         marks: this.marks,
         prompt: `A 5-router OSPF network has undirected link costs: R1–R2 = ${c12}, R1–R3 = ${c13}, R2–R3 = ${c23}, R2–R4 = ${c24}, R3–R4 = ${c34}, R3–R5 = ${c35}, R4–R5 = ${c45}. Run Dijkstra's algorithm starting at R1. Find (a) the minimum OSPF cost from R1 to R4, and (b) the shortest path from R1 to R4 (e.g. R1 → R3 → R5 → R4).`,
@@ -522,7 +522,7 @@ export const MOCK_TEMPLATES = [
       return {
         id: this.id,
         weekId: 'w6',
-        code: `Mock W5/W6 · Virtualisation (#${seed})`,
+        code: `Mock W5/W6: Virtualisation (#${seed})`,
         title: 'x86 Virtualisation & Unikernel vs. VM Server Density',
         marks: this.marks,
         prompt: `An edge server has ${ramGb} GiB (${ramGb * 1024} MiB) of usable RAM. A traditional full VM requires ${vmMb} MiB RAM (full guest OS + app), whereas a single-address-space Unikernel requires only ${ukMb} MiB RAM. (a) How many full VMs fit in RAM? (b) How many Unikernels fit? (c) What x86 instruction is the classic Popek–Goldberg violation (sensitive but unprivileged, silently ignoring IF outside Ring 0)?`,
@@ -564,7 +564,7 @@ export const MOCK_TEMPLATES = [
       return {
         id: this.id,
         weekId: this.weekId,
-        code: `Mock W7 · Cache Eviction Trace (#${seed})`,
+        code: `Mock W7: Cache Eviction Trace (#${seed})`,
         title: `Cache Replacement Hand-Trace (Capacity = ${t.cap})`,
         marks: this.marks,
         prompt: `An initially empty cache of capacity ${t.cap} receives the request sequence: ${t.seq.join(', ')}. Trace the cache contents step by step on your scratchpad and compute the total number of cache HITS under (a) FIFO, (b) LRU, and (c) Belady's optimal (MIN) policy.`,

@@ -14,8 +14,8 @@ const VIRT_MODES = {
   native: {
     label: 'Native OS (No VMM)',
     layers: [
-      { y: 18, h: 46, fill: 'var(--surface)', stroke: 'var(--ink-muted)', title: 'Ring 3 · User Applications', sub: 'Unprivileged execution' },
-      { y: 76, h: 48, fill: 'var(--surface-tint)', stroke: 'var(--accent)', title: 'Ring 0 · Operating System Kernel', sub: 'Full hardware access (interrupts, MMU, I/O)' },
+      { y: 18, h: 46, fill: 'var(--surface)', stroke: 'var(--ink-muted)', title: 'Ring 3: User Applications', sub: 'Unprivileged execution' },
+      { y: 76, h: 48, fill: 'var(--surface-tint)', stroke: 'var(--accent)', title: 'Ring 0: Operating System Kernel', sub: 'Full hardware access (interrupts, MMU, I/O)' },
       { y: 136, h: 36, fill: 'var(--surface-alt)', stroke: 'var(--ink-muted)', title: 'Physical Hardware (CPU, RAM, NIC)', sub: '' }
     ],
     outcomes: {
@@ -28,9 +28,9 @@ const VIRT_MODES = {
   trap: {
     label: 'Trap-and-Emulate (Naive)',
     layers: [
-      { y: 14, h: 44, fill: 'var(--surface)', stroke: 'var(--ink-muted)', title: 'Ring 3 · Guest User Apps', sub: 'Unprivileged (Ring 2 = Guest Drivers)' },
-      { y: 66, h: 44, fill: 'var(--surface-amber)', stroke: 'var(--amber)', title: 'Ring 1 · De-privileged Guest OS Kernel', sub: 'Thinks it owns hardware' },
-      { y: 118, h: 46, fill: 'var(--surface-tint)', stroke: 'var(--accent)', title: 'Ring 0 · Bare-Metal VMM / Hypervisor', sub: 'Traps & emulates privileged ops + Shadow Page Tables' },
+      { y: 14, h: 44, fill: 'var(--surface)', stroke: 'var(--ink-muted)', title: 'Ring 3: Guest User Apps', sub: 'Unprivileged (Ring 2 = Guest Drivers)' },
+      { y: 66, h: 44, fill: 'var(--surface-amber)', stroke: 'var(--amber)', title: 'Ring 1: De-privileged Guest OS Kernel', sub: 'Thinks it owns hardware' },
+      { y: 118, h: 46, fill: 'var(--surface-tint)', stroke: 'var(--accent)', title: 'Ring 0: Bare-Metal VMM / Hypervisor', sub: 'Traps & emulates privileged ops + Shadow Page Tables' },
       { y: 172, h: 34, fill: 'var(--surface-alt)', stroke: 'var(--ink-muted)', title: 'Physical Hardware (CPU, MMU, I/O)', sub: '' }
     ],
     outcomes: {
@@ -43,9 +43,9 @@ const VIRT_MODES = {
   bintrans: {
     label: 'Binary Translation (Slide 27)',
     layers: [
-      { y: 14, h: 44, fill: 'var(--surface)', stroke: 'var(--ink-muted)', title: 'Ring 3 · Guest User Apps', sub: 'Direct execution (Ring 2 = Guest Drivers)' },
-      { y: 66, h: 44, fill: 'var(--surface-amber)', stroke: 'var(--amber)', title: 'Ring 1 · Unmodified Guest OS (Scanned Basic Blocks)', sub: 'Sensitive ops rewritten dynamically & cached' },
-      { y: 118, h: 46, fill: 'var(--surface-tint)', stroke: 'var(--accent)', title: 'Ring 0 · VMM + Translation Cache', sub: 'Replaces POPF with safe emulation; runs near-native once cached' },
+      { y: 14, h: 44, fill: 'var(--surface)', stroke: 'var(--ink-muted)', title: 'Ring 3: Guest User Apps', sub: 'Direct execution (Ring 2 = Guest Drivers)' },
+      { y: 66, h: 44, fill: 'var(--surface-amber)', stroke: 'var(--amber)', title: 'Ring 1: Unmodified Guest OS (Scanned Basic Blocks)', sub: 'Sensitive ops rewritten dynamically & cached' },
+      { y: 118, h: 46, fill: 'var(--surface-tint)', stroke: 'var(--accent)', title: 'Ring 0: VMM + Translation Cache', sub: 'Replaces POPF with safe emulation; runs near-native once cached' },
       { y: 172, h: 34, fill: 'var(--surface-alt)', stroke: 'var(--ink-muted)', title: 'Physical Hardware (CPU, MMU, I/O)', sub: '' }
     ],
     outcomes: {
@@ -58,9 +58,9 @@ const VIRT_MODES = {
   para: {
     label: 'Paravirtualization (Slide 28)',
     layers: [
-      { y: 14, h: 44, fill: 'var(--surface)', stroke: 'var(--ink-muted)', title: 'Ring 3 · Guest User Apps', sub: 'Unmodified apps (Ring 2 = Guest Drivers)' },
-      { y: 66, h: 44, fill: 'var(--surface-amber)', stroke: 'var(--amber)', title: 'Ring 1 · Modified Guest OS (e.g., Xen PV)', sub: 'Calls explicit VMM hypercalls' },
-      { y: 118, h: 46, fill: 'var(--surface-tint)', stroke: 'var(--accent)', title: 'Ring 0 · Type 1 Hypervisor (Hypercall API)', sub: 'No binary translation overhead' },
+      { y: 14, h: 44, fill: 'var(--surface)', stroke: 'var(--ink-muted)', title: 'Ring 3: Guest User Apps', sub: 'Unmodified apps (Ring 2 = Guest Drivers)' },
+      { y: 66, h: 44, fill: 'var(--surface-amber)', stroke: 'var(--amber)', title: 'Ring 1: Modified Guest OS (e.g., Xen PV)', sub: 'Calls explicit VMM hypercalls' },
+      { y: 118, h: 46, fill: 'var(--surface-tint)', stroke: 'var(--accent)', title: 'Ring 0: Type 1 Hypervisor (Hypercall API)', sub: 'No binary translation overhead' },
       { y: 172, h: 34, fill: 'var(--surface-alt)', stroke: 'var(--ink-muted)', title: 'Physical Hardware (CPU, MMU, I/O)', sub: '' }
     ],
     outcomes: {
@@ -71,7 +71,7 @@ const VIRT_MODES = {
     }
   },
   type2: {
-    label: 'Type 2 · Hosted Hypervisor (Slide 31)',
+    label: 'Type 2, Hosted Hypervisor (Slide 31)',
     layers: [
       { y: 14, h: 42, fill: 'var(--surface)', stroke: 'var(--ink-muted)', title: 'Guest Apps + Guest OS', sub: 'Runs inside hosted VMM' },
       { y: 64, h: 44, fill: 'var(--surface-amber)', stroke: 'var(--amber)', title: 'Type 2 VMM (VirtualBox / VMware Player)', sub: 'Runs on top of Host OS' },
@@ -214,7 +214,7 @@ export const week5 = {
 
   citedFacts: [
     { label: 'x86 Sensitive Trap Example', value: 'POPF (Slide 26)', note: 'Pops EFLAGS but silently drops IF change outside Ring 0' },
-    { label: '4 Protection Rings', value: 'R0 VMM · R1 OS · R2 Drv · R3 App', note: 'De-privileging Guest OS enables Trap-and-Emulate (Slide 25)' },
+    { label: '4 Protection Rings', value: 'R0 VMM, R1 OS, R2 Drv, R3 App', note: 'De-privileging Guest OS enables Trap-and-Emulate (Slide 25)' },
     { label: 'Binary Translation', value: 'Unmodified Guest OS', note: 'Rewrites & caches basic blocks → near-native speed (Slide 27)' },
     { label: 'Paravirtualization', value: 'Modified Guest OS', note: 'Replaces sensitive ops with explicit hypercalls (Slide 28)' },
     { label: 'Type 1 vs Type 2', value: 'Xen/vSphere vs VBox/Player', note: 'Type 1 = bare-metal kernel; Type 2 = via common Host OS' },
@@ -243,7 +243,7 @@ export const week5 = {
       id: 'w5.cmp.type1-type2.01',
       weekId: 'w5',
       type: 'compare',
-      tag: 'Compare · Slides 29–31',
+      tag: 'Compare: Slides 29–31',
       prompt: 'Compare Type 1 (Bare-Metal) vs. Type 2 (Hosted) Hypervisors.',
       headers: ['Dimension', 'Type 1 (Bare-Metal)', 'Type 2 (Hosted)'],
       rows: [
@@ -256,7 +256,7 @@ export const week5 = {
       id: 'w5.cmp.vm-types.01',
       weekId: 'w5',
       type: 'compare',
-      tag: 'Compare · Slide 22',
+      tag: 'Compare: Slide 22',
       prompt: 'Compare System VM, Process VM, and Application VM.',
       headers: ['VM Type', 'Abstraction', 'Example'],
       rows: [
@@ -269,7 +269,7 @@ export const week5 = {
       id: 'w5.cmp.bt-para.01',
       weekId: 'w5',
       type: 'compare',
-      tag: 'Compare · Slides 27–28',
+      tag: 'Compare: Slides 27–28',
       prompt: 'Compare Binary Translation vs. Paravirtualization on x86.',
       headers: ['Property', 'Binary Translation', 'Paravirtualization'],
       rows: [
@@ -282,19 +282,19 @@ export const week5 = {
       id: 'w5.draw.rings.01',
       weekId: 'w5',
       type: 'blank-page',
-      tag: 'Blank-Page Draw · Slides 24–25',
+      tag: 'Blank-Page Draw: Slides 24–25',
       prompt: 'Draw the 4 x86 protection rings (Ring 0–Ring 3) for Trap-and-Emulate virtualization.',
       rubric: [
         'Ring 0: VMM / Hypervisor (highest privilege)',
         'Ring 1: Guest OS Kernel (deprivileged)',
-        'Ring 2: Guest Device Drivers · Ring 3: Guest User Apps'
+        'Ring 2: Guest Device Drivers, Ring 3: Guest User Apps'
       ]
     },
     {
       id: 'w5.draw.hypervisor-stacks.01',
       weekId: 'w5',
       type: 'blank-page',
-      tag: 'Blank-Page Draw · Slides 29–31',
+      tag: 'Blank-Page Draw: Slides 29–31',
       prompt: 'Draw side-by-side stacks for Type 1 (Bare-Metal) vs. Type 2 (Hosted) hypervisors.',
       rubric: [
         'Type 1: Hardware → Type 1 VMM → Guest OS → Guest Apps',
@@ -306,7 +306,7 @@ export const week5 = {
       id: 'w5.fact.vmm-duties.01',
       weekId: 'w5',
       type: 'qa',
-      tag: 'VMM · Slide 32',
+      tag: 'VMM: Slide 32',
       prompt: 'What are the 4 core duties of a Virtual Machine Monitor (VMM)?',
       answer: '1. Trap & emulate privileged guest instructions, 2. Dispatch hardware interrupts to the right guest, 3. Schedule VMs on physical CPUs, 4. Virtualize memory.'
     },
@@ -314,7 +314,7 @@ export const week5 = {
       id: 'w5.fact.shadow-pt.01',
       weekId: 'w5',
       type: 'qa',
-      tag: 'Memory Virt · Slide 32',
+      tag: 'Memory Virt: Slide 32',
       prompt: 'What does a VMM Shadow Page Table map, and why is it needed?',
       answer: 'It maps Guest Virtual Addresses directly to Host Physical Addresses so the hardware MMU can translate addresses without the guest OS seeing real machine frames.'
     },
@@ -322,7 +322,7 @@ export const week5 = {
       id: 'w5.fact.popf.01',
       weekId: 'w5',
       type: 'qa',
-      tag: 'x86 Problem · Slide 26',
+      tag: 'x86 Problem: Slide 26',
       prompt: 'What is the x86 "sensitive but not privileged" instruction problem?',
       answer: 'Certain instructions change or read critical system state (sensitive) yet do NOT trap to Ring 0 when executed in Ring 1 (not privileged), breaking pure Trap-and-Emulate.'
     },
@@ -330,7 +330,7 @@ export const week5 = {
       id: 'w5.fact.popf.02',
       weekId: 'w5',
       type: 'qa',
-      tag: 'x86 Problem · Slide 26',
+      tag: 'x86 Problem: Slide 26',
       prompt: 'What happens when a Guest OS runs POPF in x86 Ring 1?',
       answer: 'POPF pops EFLAGS without trapping to the VMM, but silently ignores changes to the Interrupt Flag (IF) — leaving the Guest OS unaware its interrupt state was not updated.'
     },
@@ -338,7 +338,7 @@ export const week5 = {
       id: 'w5.fact.cloud-benefits.01',
       weekId: 'w5',
       type: 'qa',
-      tag: 'Cloud Drivers · Slide 33',
+      tag: 'Cloud Drivers: Slide 33',
       prompt: 'State the 4 reasons virtualization is essential for Cloud systems (Slide 33).',
       answer: '1. Independence (separate service management), 2. System security (tenant isolation), 3. Performance control (resource partitioning), 4. Performance reliability (migrating VMs off failing/overloaded hosts).'
     }

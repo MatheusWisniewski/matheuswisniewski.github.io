@@ -134,8 +134,8 @@ function mountLab1IbGoodput(container) {
     label: 'Physical Line Encoding',
     value: '8b/10b',
     options: [
-      { label: '8b/10b (80% · SDR/DDR/QDR)', value: '8b/10b' },
-      { label: '64b/66b (97% · FDR/EDR)', value: '64b/66b' }
+      { label: '8b/10b (80%, SDR/DDR/QDR)', value: '8b/10b' },
+      { label: '64b/66b (97%, FDR/EDR)', value: '64b/66b' }
     ],
     onChange: (val) => {
       state.encodingKey = val;
@@ -249,7 +249,7 @@ function mountLab1IbGoodput(container) {
         fill: 'var(--ink-muted)',
         'font-size': 12,
         'font-family': 'var(--font-mono)',
-        text: `Total Packet = ${res.totalBytes} B (${res.payloadBytes} B payload + ${res.overheadBytes} B headers/CRCs)${state.variantSeed ? ` · Variant #${state.variantSeed}` : ''}`
+        text: `Total Packet = ${res.totalBytes} B (${res.payloadBytes} B payload + ${res.overheadBytes} B headers/CRCs)${state.variantSeed ? `, Variant #${state.variantSeed}` : ''}`
       })
     );
 
@@ -525,7 +525,7 @@ function mountLab2LatencyBudget(container) {
         fill: 'var(--ink-muted)',
         'font-size': 12,
         'font-family': 'var(--font-mono)',
-        text: `Latency Budget (to scale): Serialization dominates Propagation by ${fmtNumber(res.dominanceRatio, 0)}×${state.variantSeed ? ` · Variant #${state.variantSeed}` : ''}`
+        text: `Latency Budget (to scale): Serialization dominates Propagation by ${fmtNumber(res.dominanceRatio, 0)}×${state.variantSeed ? `, Variant #${state.variantSeed}` : ''}`
       })
     );
 
@@ -846,7 +846,7 @@ export const week1 = {
   shortLabel: 'W1',
   ready: true,
   title: 'Data Centre Architecture, Traffic & InfiniBand',
-  subtitle: '2/3-tier Fat-Tree networks, PODs vs. Rack Scale Architecture, Elephant/Mice traffic, and the InfiniBand RDMA protocol stack (Slides 1–48 · Tutorial Q1 & Q2).',
+  subtitle: '2/3-tier Fat-Tree networks, PODs vs. Rack Scale Architecture, Elephant/Mice traffic, and the InfiniBand RDMA protocol stack (Slides 1–48, Tutorial Q1 & Q2).',
 
   summaryBlocks: [
     {
@@ -883,8 +883,8 @@ export const week1 = {
     { label: 'IB Packet Overhead', value: '26 B (same) / 66 B (cross)', note: 'LRH 8 + [GRH 40] + BTH 12 + ICRC 4 + VCRC 2 (Slides 28–29, 36, 45)' },
     { label: 'Max IB Payload (MTU)', value: '4,096 Bytes', note: 'Supported MTUs: 256, 512, 1024, 2048, 4096 B (Slides 17, 34)' },
     { label: 'Virtual Lanes (QoS)', value: '15 Data + VL15 Mgmt', note: 'VL0–VL14 data, VL15 management; VL0 & VL15 mandatory (Slide 35)' },
-    { label: 'LID Address Space', value: '16-bit (L2 Local)', note: 'Unicast 0x0001–0xBFFF · Multicast 0xC001–0xFFFE (Slide 38)' },
-    { label: 'CRCs (Integrity)', value: 'VCRC 16b · ICRC 32b', note: 'VCRC hop-by-hop (0x100B) · ICRC end-to-end (0x04C11DB7) (Slide 45)' },
+    { label: 'LID Address Space', value: '16-bit (L2 Local)', note: 'Unicast 0x0001–0xBFFF, Multicast 0xC001–0xFFFE (Slide 38)' },
+    { label: 'CRCs (Integrity)', value: 'VCRC 16b, ICRC 32b', note: 'VCRC hop-by-hop (0x100B), ICRC end-to-end (0x04C11DB7) (Slide 45)' },
     { label: 'Optical Fiber Speed', value: '2.0 × 10⁸ m/s', note: 'Propagation delay = 5 ns/m (n ≈ 1.5); 2 links × 3 m = 30 ns' }
   ],
 
@@ -941,7 +941,7 @@ export const week1 = {
       id: 'w1.draw.ib-packet.01',
       weekId: 'w1',
       type: 'blank-page',
-      tag: 'Blank-Page Draw · Q1',
+      tag: 'Blank-Page Draw: Q1',
       prompt: 'Draw the InfiniBand data packet field order from left to right (including the optional cross-subnet header).',
       rubric: [
         'LRH → [GRH if cross-subnet] → BTH → Payload → ICRC → VCRC',
@@ -953,7 +953,7 @@ export const week1 = {
       id: 'w1.fact.ib-bytes.01',
       weekId: 'w1',
       type: 'qa',
-      tag: 'Packet Sizes · Q1',
+      tag: 'Packet Sizes: Q1',
       prompt: 'What are the exact byte sizes of LRH, BTH, ICRC, and VCRC in a same-subnet InfiniBand packet (and total overhead)?',
       answer: 'LRH = 8 B, BTH = 12 B, ICRC = 4 B, VCRC = 2 B → Total same-subnet overhead = 26 B (with max MTU 4,096 B → 4,122 B total).'
     },
@@ -961,7 +961,7 @@ export const week1 = {
       id: 'w1.fact.ib-grh.01',
       weekId: 'w1',
       type: 'qa',
-      tag: 'Packet Sizes · Q1',
+      tag: 'Packet Sizes: Q1',
       prompt: 'What extra header is added for cross-subnet InfiniBand packets, how big is it, and what is the new total overhead?',
       answer: 'GRH (Global Routing Header, L3 IPv6-like GID) = 40 B. Total cross-subnet overhead = 26 + 40 = 66 B (4,162 B total with 4,096 B MTU).'
     },
@@ -969,7 +969,7 @@ export const week1 = {
       id: 'w1.fact.ib-goodput.01',
       weekId: 'w1',
       type: 'qa',
-      tag: 'Formula · Q1',
+      tag: 'Formula: Q1',
       prompt: 'Write the InfiniBand goodput formula and give the 4× SDR (10 Gb/s, 8b/10b) same-subnet result for 4,096 B MTU.',
       answer: 'Goodput = Raw Signalling Rate × Encoding Efficiency × (Payload / Total Packet Bytes). For 4× SDR: 10 × (8/10) × (4096 / 4122) = 8 × 0.9937 ≈ 7.95 Gb/s.'
     },
@@ -977,7 +977,7 @@ export const week1 = {
       id: 'w1.draw.rdma.01',
       weekId: 'w1',
       type: 'blank-page',
-      tag: 'Blank-Page Draw · Slide 23',
+      tag: 'Blank-Page Draw: Slide 23',
       prompt: 'Sketch the Traditional TCP/IP vs. InfiniBand RDMA data path from User App Memory to the Wire.',
       buildSvg: buildRdmaBypassSvg,
       rubric: [
@@ -990,7 +990,7 @@ export const week1 = {
       id: 'w1.draw.credit-flow.01',
       weekId: 'w1',
       type: 'blank-page',
-      tag: 'Blank-Page Draw · Slides 35–36',
+      tag: 'Blank-Page Draw: Slides 35–36',
       prompt: 'Draw InfiniBand link-level credit-based flow control between a Sender and Receiver port.',
       buildSvg: buildIbCreditFlowSvg,
       rubric: [
@@ -1003,7 +1003,7 @@ export const week1 = {
       id: 'w1.fact.credit-lossless.01',
       weekId: 'w1',
       type: 'qa',
-      tag: 'Flow Control · Slide 36',
+      tag: 'Flow Control: Slide 36',
       prompt: 'How does InfiniBand credit-based flow control prevent buffer-overflow packet drops?',
       answer: 'A sender can only transmit when it holds enough receiver buffer credits for that Virtual Lane; if credits reach 0, it pauses until the receiver advertises freed buffer space (lossless link).'
     },
@@ -1013,7 +1013,7 @@ export const week1 = {
       id: 'w1.calc.q1-variant.01',
       weekId: 'w1',
       type: 'calc-variant',
-      tag: 'Calc Variant · Q1',
+      tag: 'Calc Variant: Q1',
       generator: (seed) => {
         const v = generateQ1Variant(seed);
         const r = v.result;
@@ -1031,7 +1031,7 @@ export const week1 = {
       id: 'w1.calc.q2-variant.01',
       weekId: 'w1',
       type: 'calc-variant',
-      tag: 'Calc Variant · Q2',
+      tag: 'Calc Variant: Q2',
       generator: (seed) => {
         const v = generateQ2Variant(seed);
         const r = v.result;
@@ -1053,7 +1053,7 @@ export const week1 = {
       id: 'w1.cmp.pod-rsa.01',
       weekId: 'w1',
       type: 'compare',
-      tag: 'Compare · Slides 4–5',
+      tag: 'Compare: Slides 4–5',
       prompt: 'Compare Container PODs vs. Rack Scale Architecture (RSA / OCP 21").',
       headers: ['Dimension', 'Container PODs', 'Rack Scale (RSA / OCP)'],
       rows: [
@@ -1066,7 +1066,7 @@ export const week1 = {
       id: 'w1.cmp.circuit-packet.01',
       weekId: 'w1',
       type: 'compare',
-      tag: 'Compare · Slides 14–15',
+      tag: 'Compare: Slides 14–15',
       prompt: 'Compare Circuit Switching vs. Packet Switching in data centre networks.',
       headers: ['Property', 'Circuit Switching', 'Packet Switching'],
       rows: [
@@ -1079,7 +1079,7 @@ export const week1 = {
       id: 'w1.cmp.encoding.01',
       weekId: 'w1',
       type: 'compare',
-      tag: 'Compare · Slide 30',
+      tag: 'Compare: Slide 30',
       prompt: 'Compare 8b/10b vs. 64b/66b line encoding in InfiniBand.',
       headers: ['Metric', '8b/10b', '64b/66b'],
       rows: [
@@ -1092,25 +1092,25 @@ export const week1 = {
       id: 'w1.cmp.lid-guid.01',
       weekId: 'w1',
       type: 'compare',
-      tag: 'Compare · Slides 38–40',
+      tag: 'Compare: Slides 38–40',
       prompt: 'Compare InfiniBand LID, GUID, and GID bit widths and scopes.',
       headers: ['ID', 'Size & Scope', 'How Assigned'],
       rows: [
-        ['LID', '16-bit · Intra-subnet (L2 LRH)', 'Dynamic by Subnet Manager'],
-        ['GUID', '64-bit · Global hardware ID', 'Factory-burned (like MAC)'],
-        ['GID', '128-bit · Cross-subnet (L3 GRH)', '64-bit Subnet Prefix + 64-bit GUID']
+        ['LID', '16-bit, Intra-subnet (L2 LRH)', 'Dynamic by Subnet Manager'],
+        ['GUID', '64-bit, Global hardware ID', 'Factory-burned (like MAC)'],
+        ['GID', '128-bit, Cross-subnet (L3 GRH)', '64-bit Subnet Prefix + 64-bit GUID']
       ]
     },
     {
       id: 'w1.cmp.vcrc-icrc.01',
       weekId: 'w1',
       type: 'compare',
-      tag: 'Compare · Slides 36 & 45',
+      tag: 'Compare: Slides 36 & 45',
       prompt: 'Compare VCRC vs. ICRC in InfiniBand.',
       headers: ['Check', 'Size & Scope', 'Purpose'],
       rows: [
-        ['VCRC', '16-bit (2 B) · Hop-by-hop', 'Covers ALL fields (incl. VL/hop limit); recalculated at every switch'],
-        ['ICRC', '32-bit (4 B) · End-to-end', 'Covers invariant fields HCA-to-HCA; catches internal switch corruption']
+        ['VCRC', '16-bit (2 B), Hop-by-hop', 'Covers ALL fields (incl. VL/hop limit); recalculated at every switch'],
+        ['ICRC', '32-bit (4 B), End-to-end', 'Covers invariant fields HCA-to-HCA; catches internal switch corruption']
       ]
     },
 
@@ -1119,7 +1119,7 @@ export const week1 = {
       id: 'w1.fact.vls.01',
       weekId: 'w1',
       type: 'qa',
-      tag: 'Virtual Lanes · Slide 35',
+      tag: 'Virtual Lanes: Slide 35',
       prompt: 'How many Virtual Lanes (VLs) does InfiniBand define, and how are they split between data and management?',
       answer: '16 total: 15 Data VLs (VL0–VL14) for QoS & deadlock avoidance, plus 1 Management VL (VL15).'
     },
@@ -1127,7 +1127,7 @@ export const week1 = {
       id: 'w1.fact.vls.02',
       weekId: 'w1',
       type: 'qa',
-      tag: 'Virtual Lanes · Slide 35',
+      tag: 'Virtual Lanes: Slide 35',
       prompt: 'Which two InfiniBand Virtual Lanes are mandatory on every port?',
       answer: 'VL0 (default data lane) and VL15 (subnet management packets).'
     },
@@ -1135,23 +1135,23 @@ export const week1 = {
       id: 'w1.fact.lid-ranges.01',
       weekId: 'w1',
       type: 'qa',
-      tag: 'Addressing · Slide 38',
+      tag: 'Addressing: Slide 38',
       prompt: 'What are the Unicast and Multicast 16-bit InfiniBand LID hex ranges?',
-      answer: 'Unicast: 0x0001–0xBFFF · Multicast: 0xC001–0xFFFE.'
+      answer: 'Unicast: 0x0001–0xBFFF, Multicast: 0xC001–0xFFFE.'
     },
     {
       id: 'w1.fact.lid-ranges.02',
       weekId: 'w1',
       type: 'qa',
-      tag: 'Addressing · Slide 38',
+      tag: 'Addressing: Slide 38',
       prompt: 'What are the Reserved and Permissive InfiniBand LID values?',
-      answer: 'Reserved: 0x0000 · Permissive (uninitialized ports / Subnet Management Packets): 0xFFFF.'
+      answer: 'Reserved: 0x0000, Permissive (uninitialized ports / Subnet Management Packets): 0xFFFF.'
     },
     {
       id: 'w1.fact.qp-sm.01',
       weekId: 'w1',
       type: 'qa',
-      tag: 'Transport · Slide 42',
+      tag: 'Transport: Slide 42',
       prompt: 'What is an InfiniBand Queue Pair (QP)?',
       answer: 'A Send Queue + Receive Queue pair that serves as the asynchronous transport endpoint enabling kernel-bypass RDMA.'
     },
@@ -1159,7 +1159,7 @@ export const week1 = {
       id: 'w1.fact.pkey.01',
       weekId: 'w1',
       type: 'qa',
-      tag: 'Isolation · Slide 44',
+      tag: 'Isolation: Slide 44',
       prompt: 'What is the role and bit width of an InfiniBand Partition Key (PKEY)?',
       answer: 'A 15-bit key that isolates logical partitions/tenants sharing the same physical InfiniBand fabric (analogous to VLANs).'
     },
@@ -1167,7 +1167,7 @@ export const week1 = {
       id: 'w1.fact.sm.01',
       weekId: 'w1',
       type: 'qa',
-      tag: 'Control Plane · Slide 46',
+      tag: 'Control Plane: Slide 46',
       prompt: 'What are the main responsibilities of the InfiniBand Subnet Manager (SM)?',
       answer: 'Discovers fabric topology, assigns 16-bit LIDs, programs switch forwarding tables, and configures PKEY partitions.'
     },
@@ -1175,7 +1175,7 @@ export const week1 = {
       id: 'w1.fact.traffic.01',
       weekId: 'w1',
       type: 'qa',
-      tag: 'DC Traffic · Slides 9–11',
+      tag: 'DC Traffic: Slides 9–11',
       prompt: 'What is the Elephant-vs-Mice flow split in cloud data centres?',
       answer: '>80% of flows are short latency-sensitive Mice (<10 KB), while <10% are long Elephant flows carrying >80% of total bytes.'
     },
@@ -1183,7 +1183,7 @@ export const week1 = {
       id: 'w1.fact.traffic.02',
       weekId: 'w1',
       type: 'qa',
-      tag: 'DC Traffic · Slides 12–13',
+      tag: 'DC Traffic: Slides 12–13',
       prompt: 'What is the typical packet-size distribution and intra-rack locality in cloud data centres?',
       answer: 'Packet sizes are bimodal (~200 B and ~1,400 B). Intra-rack locality is 10–40% in campus DCs vs. up to 80% in cloud DCs.'
     },
@@ -1191,7 +1191,7 @@ export const week1 = {
       id: 'w1.fact.q2-sf-vs-ct.01',
       weekId: 'w1',
       type: 'qa',
-      tag: 'Transfer Time · Q2',
+      tag: 'Transfer Time: Q2',
       prompt: 'How many serialization delays (L / R) occur across a single ToR switch under Store-and-Forward vs. Cut-Through?',
       answer: 'Store-and-Forward: 2 serialization delays (server → ToR, then ToR → server). Cut-Through: 1 serialization delay (ToR forwards as soon as header arrives).'
     }
