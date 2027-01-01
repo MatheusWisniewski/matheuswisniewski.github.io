@@ -20,6 +20,7 @@ import {
   showToast
 } from './ui.js';
 import { renderMockWorkbench, teardownMockWorkbench } from './mock-view.js';
+import { openCardTutor, closeCardTutor, isCardTutorOpen } from './card-tutor.js';
 
 let appState = loadState();
 let reviewFilter = 'due'; // synced to URL hash: #review?filter=...
@@ -623,6 +624,35 @@ function renderReviewDeck(focusTarget = null) {
     cardEl.appendChild(el('div', { class: 'card-prompt', text: card.prompt }));
   }
 
+  const tutorIcon = svgEl('svg', {
+    width: 15,
+    height: 15,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': 1.9,
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'aria-hidden': 'true'
+  });
+  tutorIcon.appendChild(svgEl('path', { d: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' }));
+
+  const askTutorBtn = el(
+    'button',
+    {
+      type: 'button',
+      id: 'btn-ask-tutor',
+      class: 'btn-ask-tutor',
+      'aria-label': 'Ask Gemini Helium about this flashcard',
+      title: 'Open Gemini Helium tutor with this card in context',
+      onClick: (e) => {
+        e.stopPropagation();
+        openCardTutor(card, variantData, askTutorBtn);
+      }
+    },
+    [tutorIcon, el('span', { text: 'Ask Tutor' })]
+  );
+
   const liveStatus = el('div', { class: 'sr-only', 'aria-live': 'polite' });
   if (reviewReveal) {
     liveStatus.textContent = 'Answer and marking rubric revealed.';
@@ -651,9 +681,15 @@ function renderReviewDeck(focusTarget = null) {
       answerArea.appendChild(el('div', { class: 'prose-block' }, [el('p', { text: card.answer })]));
     }
     cardEl.appendChild(answerArea);
+    cardEl.appendChild(el('div', { class: 'card-footer-row' }, [askTutorBtn]));
     attachSwipeToGrade(cardEl, card.id);
   } else {
-    cardEl.appendChild(el('span', { class: 'card-tap-cue', text: 'Tap card to reveal' }));
+    cardEl.appendChild(
+      el('div', { class: 'card-footer-row' }, [
+        el('span', { class: 'card-tap-cue', text: 'Tap card to reveal' }),
+        askTutorBtn
+      ])
+    );
     cardEl.addEventListener('click', (e) => {
       if (e.target.closest('button, a')) return;
       if (window.getSelection?.()?.toString()) return;
@@ -893,6 +929,7 @@ function route() {
 
 function registerKeyboardShortcuts() {
   window.addEventListener('keydown', (e) => {
+    if (isCardTutorOpen()) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const target = e.target;
     if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) return;

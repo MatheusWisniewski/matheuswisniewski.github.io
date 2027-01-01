@@ -226,3 +226,190 @@ export async function assessHandwritingWithGemini({ pngDataUrl, question, userTy
     }
   };
 }
+
+/**
+ * Extract plain reply text from a generateContent payload,
+ * skipping any internal thinking parts (`part.thought === true`).
+ */
+export function extractGeminiPlainText(data) {
+  const parts = data?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts) || parts.length === 0) return '';
+  const visibleParts = parts.filter((p) => typeof p?.text === 'string' && !p.thought);
+  const chosen = visibleParts.length > 0 ? visibleParts : [parts[parts.length - 1]];
+  return chosen
+    .map((p) => String(p?.text || '').trim())
+    .filter(Boolean)
+    .join('\n\n')
+    .trim();
+}
+
+/**
+ * Build a compact, accurate context block for a flashcard so Gemini Helium
+ * knows the exact prompt, answer, rubric, table, or worked steps.
+ */
+export function formatCardContext(card, variantData = null) {
+  if (!card) return '';
+  const lines = [
+    `Course: UCL ELEC0137 (Cloud, Data Centres and Edge Computing)`,
+    `Week: ${String(card.weekId || '').toUpperCase()}`,
+    `Topic: ${String(card.tag || '').replace(/\s*·\s*/g, ': ')}`
+  ];
+
+  if (card.type === 'calc-variant' && variantData) {
+    lines.push(`Question: ${variantData.prompt}`);
+    if (Array.isArray(variantData.steps) && variantData.steps.length) {
+      lines.push(`Worked Steps:\n${variantData.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`);
+    }
+  } else {
+    lines.push(`Question: ${card.prompt || ''}`);
+    if (card.type === 'qa' && card.answer) {
+      lines.push(`Reference Answer: ${card.answer}`);
+    } else if (card.type === 'blank-page' && Array.isArray(card.rubric)) {
+      lines.push(`Marking Checklist:\n${card.rubric.map((r) => `- ${r}`).join('\n')}`);
+    } else if (card.type === 'compare' && Array.isArray(card.headers) && Array.isArray(card.rows)) {
+      const table = [
+        card.headers.join(' | '),
+        ...card.rows.map((row) => row.join(' | '))
+      ].join('\n');
+      lines.push(`Reference Comparison Table:\n${table}`);
+    }
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * Multi-turn flashcard tutor chat powered by Gemini Helium (with automatic 404/429 fallback).
+ */
+export async function askGeminiTutor({ card, variantData = null, history = [] }) {
+  const apiKey = getSavedGeminiKey();
+  if (!apiKey) {
+    return {
+      ok: false,
+      code: 'NO_KEY',
+      error: 'Add your Gemini API key above to chat with Gemini Helium.'
+    };
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return {
+      ok: false,
+      code: 'OFFLINE',
+      error: 'You are offline. Connect to Wi-Fi to ask Gemini Helium questions.'
+    };
+  }
+
+  const trimmedHistory = history
+    .filter((m) => m && (m.role === 'user' || m.role === 'model') && String(m.text || '').trim())
+    .slice(-12);
+
+  if (trimmedHistory.length === 0) {
+    return { ok: false, code: 'EMPTY', error: 'Type a question first.' };
+  }
+
+  const systemPrompt = [
+    'You are a concise, clear UCL ELEC0137 (Cloud, Data Centres and Edge Computing) exam tutor helping a student review an atomic flashcard on their iPad.',
+    'Stay grounded in the exact flashcard context below. Give intuitive, exam-ready explanations in short paragraphs or crisp bullet points (avoid long walls of text).',
+    'Never invent conflicting formulas; if asked for an example, show exact numbers and units.',
+    '',
+    'ACTIVE FLASHCARD CONTEXT:',
+    formatCardContext(card, variantData)
+  ].join('\n');
+
+  const body = {
+    systemInstruction: {
+      parts: [{ text: systemPrompt }]
+    },
+    contents: trimmedHistory.map((m) => ({
+      role: m.role,
+      parts: [{ text: String(m.text).trim() }]
+    })),
+    generationConfig: {
+      thinkingConfig: {
+        thinkingLevel: 'LOW'
+      }
+    }
+  };
+
+  let res = null;
+  let lastStatus = 0;
+  let lastErrText = '';
+  let usedModel = GEMINI_MODELS[0];
+
+  for (let i = 0; i < GEMINI_MODELS.length; i++) {
+    const model = GEMINI_MODELS[i];
+    usedModel = model;
+    const endpoint = `${GEMINI_API_BASE}/${model}:generateContent`;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+    try {
+      res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal
+      });
+    } catch (err) {
+      clearTimeout(timeoutId);
+      if (err?.name === 'AbortError') {
+        return {
+          ok: false,
+          code: 'TIMEOUT',
+          error: `Gemini (${model}) took over 60s to respond. Try again in a moment.`
+        };
+      }
+      return {
+        ok: false,
+        code: 'NETWORK',
+        error: `Could not reach Gemini API (${err?.message || 'network error'}).`
+      };
+    }
+    clearTimeout(timeoutId);
+
+    if (res.ok) break;
+
+    lastStatus = res.status;
+    lastErrText = await res.text().catch(() => '');
+    const hasMoreModels = i < GEMINI_MODELS.length - 1;
+    if (hasMoreModels && (res.status === 404 || res.status === 429)) {
+      continue;
+    }
+    break;
+  }
+
+  if (!res || !res.ok) {
+    if (lastStatus === 401 || lastStatus === 403) {
+      return {
+        ok: false,
+        code: `HTTP_${lastStatus}`,
+        error: 'Gemini API rejected your key (HTTP 401/403). Check your API key in the drawer header.'
+      };
+    }
+    if (lastStatus === 429) {
+      return {
+        ok: false,
+        code: 'HTTP_429',
+        error: 'Gemini API rate limit reached (HTTP 429). Wait a moment and retry.'
+      };
+    }
+    return {
+      ok: false,
+      code: `HTTP_${lastStatus}`,
+      error: `Gemini API (${usedModel}) returned HTTP ${lastStatus}. ${lastErrText.slice(0, 140)}`
+    };
+  }
+
+  try {
+    const data = await res.json();
+    const replyText = extractGeminiPlainText(data);
+    if (!replyText) {
+      return { ok: false, code: 'EMPTY_REPLY', error: 'Gemini returned an empty response. Try asking again.' };
+    }
+    return { ok: true, model: usedModel, text: replyText };
+  } catch {
+    return { ok: false, code: 'PARSE', error: 'Could not read Gemini response.' };
+  }
+}
