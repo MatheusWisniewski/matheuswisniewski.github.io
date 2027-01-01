@@ -10,6 +10,7 @@
  */
 
 import { el, svgEl, showToast } from './ui.js';
+import { renderOverlaySvg } from './pencil-overlay.js';
 import {
   HALF_PI,
   shouldAcceptPointerDown,
@@ -76,7 +77,10 @@ function makeIcon(paths) {
 export function createPencilCanvas({
   sessionKey,
   hintText = 'Apple Pencil Pro active (hand touches ignored).',
-  question = null
+  question = null,
+  initialOverlay = null,
+  initialOverlayVisible = true,
+  onOverlayToggle = null
 }) {
   loadPersistedStrokes();
 
@@ -85,6 +89,8 @@ export function createPencilCanvas({
   let pencilOnly = true; // Reject hand/palm touches by default on iPad!
   let isFullscreen = false;
   let showQuestionPeek = false;
+  let overlayData = initialOverlay;
+  let overlayVisible = Boolean(initialOverlayVisible);
   let strokes = strokeStore.get(sessionKey) ? [...strokeStore.get(sessionKey)] : [];
   let redoStack = [];
   let activeStroke = null;
@@ -99,6 +105,11 @@ export function createPencilCanvas({
   const canvas = el('canvas', {
     class: 'pencil-canvas',
     'aria-label': 'Apple Pencil Pro handwriting and diagram scratchpad'
+  });
+  const overlaySvg = svgEl('svg', {
+    class: 'pencil-ai-overlay',
+    'aria-hidden': 'true',
+    hidden: 'true'
   });
   // desynchronized: true bypasses the DOM compositor queue on iPadOS Safari & Chromium for lower ink latency;
   // alpha: false avoids blending overhead because we always blit an opaque warm-paper offscreen buffer.
@@ -202,6 +213,15 @@ export function createPencilCanvas({
     targetCtx.restore();
   }
 
+  function syncOverlayLayer() {
+    const hasAnnotations = Boolean(overlayData?.annotations?.length);
+    if (!hasAnnotations || !overlayVisible) {
+      overlaySvg.setAttribute('hidden', '');
+      return;
+    }
+    renderOverlaySvg(overlaySvg, overlayData, cssW || overlayData.sourceWidth, cssH || overlayData.sourceHeight);
+  }
+
   function rebuildCommittedLayer() {
     const rect = canvas.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return;
@@ -225,6 +245,7 @@ export function createPencilCanvas({
       drawSingleStroke(offCtx, s, colors);
     }
     presentFrame();
+    syncOverlayLayer();
   }
 
   function presentFrame() {
@@ -406,6 +427,20 @@ export function createPencilCanvas({
     makeIcon(['M18 11V6a2 2 0 0 0-4 0', 'M14 10V4a2 2 0 0 0-4 0v2', 'M10 10.5V6a2 2 0 0 0-4 0v8', 'M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15'])
   ]);
 
+  // AI Overlay toggle button (compact 44x44px icon + count badge so toolbar never clips Fullscreen)
+  const overlayBtnBadge = el('span', { class: 'pencil-overlay-badge', text: '0' });
+  const overlayBtn = el('button', {
+    type: 'button',
+    class: 'pencil-tool-btn pencil-overlay-toggle',
+    'aria-pressed': 'true',
+    'aria-label': 'Toggle AI annotation overlay',
+    title: 'Dismiss or reapply AI grading overlay',
+    hidden: true
+  }, [
+    makeIcon(['M12 3 3 7.5 12 12l9-4.5L12 3Z', 'M3 12l9 4.5 9-4.5', 'M3 16.5 12 21l9-4.5']),
+    overlayBtnBadge
+  ]);
+
   // Question Peek button (visible when fullscreen so user can glance at the prompt anytime with 1 tap)
   const questionBtn = el('button', {
     type: 'button',
@@ -460,7 +495,7 @@ export function createPencilCanvas({
   }
 
   const hintBar = el('p', { class: 'pencil-hint', text: hintText });
-  const stage = el('div', { class: 'pencil-stage' }, [canvas]);
+  const stage = el('div', { class: 'pencil-stage' }, [canvas, overlaySvg]);
 
   function syncToolbarState() {
     penBtn.setAttribute('aria-pressed', String(tool === 'pen'));
@@ -474,6 +509,13 @@ export function createPencilCanvas({
     fsBtn.setAttribute('aria-pressed', String(isFullscreen));
     fsBtn.setAttribute('aria-label', isFullscreen ? 'Exit fullscreen scratchpad' : 'Fullscreen scratchpad');
     fsBtn.title = isFullscreen ? 'Exit fullscreen (Esc)' : 'Toggle fullscreen Apple Pencil Pro canvas';
+
+    const annCount = overlayData?.annotations?.length || 0;
+    overlayBtn.hidden = annCount === 0;
+    overlayBtn.setAttribute('aria-pressed', String(overlayVisible));
+    overlayBtn.setAttribute('aria-label', overlayVisible ? `Dismiss AI overlay (${annCount} marks)` : `Reapply AI overlay (${annCount} marks)`);
+    overlayBtn.title = overlayVisible ? 'Dismiss AI annotation overlay' : 'Reapply AI annotation overlay';
+    overlayBtnBadge.textContent = String(annCount);
 
     questionBtn.hidden = !isFullscreen || !question;
     questionBtn.setAttribute('aria-expanded', String(showQuestionPeek));
@@ -532,6 +574,17 @@ export function createPencilCanvas({
     showToast(pencilOnly ? 'Pencil only ON — hand touches ignored.' : 'Finger drawing enabled.');
   });
 
+  function setOverlayVisible(nextVisible, notify = true) {
+    overlayVisible = Boolean(nextVisible);
+    syncToolbarState();
+    syncOverlayLayer();
+    if (notify) onOverlayToggle?.(overlayVisible);
+  }
+
+  overlayBtn.addEventListener('click', () => {
+    setOverlayVisible(!overlayVisible, true);
+  });
+
   questionBtn.addEventListener('click', () => {
     showQuestionPeek = !showQuestionPeek;
     syncToolbarState();
@@ -541,7 +594,7 @@ export function createPencilCanvas({
   const toolbar = el('div', { class: 'pencil-toolbar', role: 'toolbar', 'aria-label': 'Apple Pencil tools' }, [
     el('div', { class: 'pencil-tool-group' }, [penBtn, hiBtn, eraseBtn]),
     el('div', { class: 'pencil-tool-group pencil-swatch-group' }, swatches.map((s) => s.btn)),
-    el('div', { class: 'pencil-tool-group' }, [undoBtn, redoBtn, clearBtn, palmBtn, questionBtn, fsBtn])
+    el('div', { class: 'pencil-tool-group' }, [undoBtn, redoBtn, clearBtn, palmBtn, overlayBtn, questionBtn, fsBtn])
   ]);
 
   const wrapper = el('div', { class: 'pencil-pad' }, [
@@ -578,7 +631,7 @@ export function createPencilCanvas({
   };
   window.addEventListener('keydown', onKeyDown);
 
-  const allToolbarButtons = [penBtn, hiBtn, eraseBtn, ...swatches.map((s) => s.btn), undoBtn, redoBtn, clearBtn, palmBtn, questionBtn, fsBtn];
+  const allToolbarButtons = [penBtn, hiBtn, eraseBtn, ...swatches.map((s) => s.btn), undoBtn, redoBtn, clearBtn, palmBtn, overlayBtn, questionBtn, fsBtn];
   allToolbarButtons.forEach((b, idx) => {
     b.setAttribute('tabindex', idx === 0 ? '0' : '-1');
     b.addEventListener('keydown', (e) => {
@@ -616,6 +669,38 @@ export function createPencilCanvas({
     rebuildCommittedLayer();
   });
 
+  function toPngExport() {
+    let maxX = Math.max(600, Math.round(cssW || 720));
+    let maxY = Math.max(420, Math.round(cssH || 460));
+    for (const s of strokes) {
+      for (const pt of s.points) {
+        if (pt.x + 24 > maxX) maxX = Math.ceil(pt.x + 24);
+        if (pt.y + 24 > maxY) maxY = Math.ceil(pt.y + 24);
+      }
+    }
+    const out = document.createElement('canvas');
+    out.width = maxX;
+    out.height = maxY;
+    const octx = out.getContext('2d');
+    const lightColors = {
+      paper: '#FFFEFB',
+      dot: 'rgba(23, 21, 19, 0.12)',
+      ink: '#171513',
+      accent: '#1E4FD6',
+      amber: '#A34808',
+      highlight: 'rgba(229, 154, 56, 0.30)'
+    };
+    drawDotGrid(octx, maxX, maxY, lightColors);
+    for (const s of strokes) {
+      drawSingleStroke(octx, s, lightColors);
+    }
+    return {
+      pngDataUrl: out.toDataURL('image/png'),
+      width: maxX,
+      height: maxY
+    };
+  }
+
   return {
     element: wrapper,
     hasInk() {
@@ -628,32 +713,21 @@ export function createPencilCanvas({
       document.body.classList.remove('pencil-fullscreen-open');
     },
     redraw: rebuildCommittedLayer,
+    setOverlay(nextOverlay, visible = true) {
+      overlayData = nextOverlay || null;
+      overlayVisible = Boolean(visible);
+      syncToolbarState();
+      syncOverlayLayer();
+    },
+    setOverlayVisible(nextVisible) {
+      setOverlayVisible(nextVisible, false);
+    },
+    isOverlayVisible() {
+      return overlayVisible && Boolean(overlayData?.annotations?.length);
+    },
+    toPngExport,
     toPngDataUrl() {
-      let maxX = Math.max(600, Math.round(cssW || 720));
-      let maxY = Math.max(420, Math.round(cssH || 460));
-      for (const s of strokes) {
-        for (const pt of s.points) {
-          if (pt.x + 24 > maxX) maxX = Math.ceil(pt.x + 24);
-          if (pt.y + 24 > maxY) maxY = Math.ceil(pt.y + 24);
-        }
-      }
-      const out = document.createElement('canvas');
-      out.width = maxX;
-      out.height = maxY;
-      const octx = out.getContext('2d');
-      const lightColors = {
-        paper: '#FFFEFB',
-        dot: 'rgba(23, 21, 19, 0.12)',
-        ink: '#171513',
-        accent: '#1E4FD6',
-        amber: '#A34808',
-        highlight: 'rgba(229, 154, 56, 0.30)'
-      };
-      drawDotGrid(octx, maxX, maxY, lightColors);
-      for (const s of strokes) {
-        drawSingleStroke(octx, s, lightColors);
-      }
-      return out.toDataURL('image/png');
+      return toPngExport().pngDataUrl;
     }
   };
 }

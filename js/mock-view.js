@@ -47,7 +47,8 @@ const mockState = {
   answers: new Map(Object.entries(persisted?.answers || {})),
   checked: new Map(Object.entries(persisted?.checked || {})),
   revealed: new Map(Object.entries(persisted?.revealed || {})),
-  aiResults: new Map()
+  aiResults: new Map(),
+  overlayVisible: new Map()
 };
 
 let timerHandle = null;
@@ -424,11 +425,28 @@ export function renderMockWorkbench(main, focusTarget = null) {
     );
   }
 
+  const hasOverlay = Boolean(aiResult?.overlay?.annotations?.length);
+  const isOverlayShown = mockState.overlayVisible.get(key) !== false;
+  let feedbackOverlayBtn = null;
+
+  const syncFeedbackOverlayBtn = (visible) => {
+    if (!feedbackOverlayBtn) return;
+    const count = aiResult?.overlay?.annotations?.length || 0;
+    feedbackOverlayBtn.setAttribute('aria-pressed', String(visible));
+    feedbackOverlayBtn.textContent = visible ? `Dismiss Overlay (${count})` : `Reapply Overlay (${count})`;
+  };
+
   // Split-Pane iPad Workspace
   const pencilPad = createPencilCanvas({
     sessionKey: key,
     hintText: q.diagramHint || 'Use Apple Pencil Pro to sketch diagrams and work out algebra.',
-    question: q
+    question: q,
+    initialOverlay: hasOverlay ? aiResult.overlay : null,
+    initialOverlayVisible: isOverlayShown,
+    onOverlayToggle: (visible) => {
+      mockState.overlayVisible.set(key, visible);
+      syncFeedbackOverlayBtn(visible);
+    }
   });
   activePencilPad = pencilPad;
 
@@ -494,11 +512,13 @@ export function renderMockWorkbench(main, focusTarget = null) {
         return;
       }
       aiBtn.disabled = true;
-      aiBtn.textContent = 'Reading handwriting…';
+      aiBtn.textContent = 'Reading & annotating…';
       const requestKey = key;
-      const png = pencilPad.toPngDataUrl();
+      const exported = pencilPad.toPngExport();
       const res = await assessHandwritingWithGemini({
-        pngDataUrl: png,
+        pngDataUrl: exported.pngDataUrl,
+        imageWidth: exported.width,
+        imageHeight: exported.height,
         question: q,
         userTypedAnswers: mockState.answers.get(requestKey) || {}
       });
@@ -514,7 +534,12 @@ export function renderMockWorkbench(main, focusTarget = null) {
         return;
       }
       mockState.aiResults.set(requestKey, res.result);
-      mockState.revealed.set(requestKey, true);
+      mockState.overlayVisible.set(requestKey, true);
+      // Only auto-reveal the full worked solution once the student has completed the attempt;
+      // keep unfinished attempts in guided coaching mode with overlay + next steps.
+      if (res.result.status === 'complete') {
+        mockState.revealed.set(requestKey, true);
+      }
       persistMockStateNow();
       if (stillOnMock && stillSameKey) {
         renderMockWorkbench(main, 'ai');
@@ -566,24 +591,73 @@ export function renderMockWorkbench(main, focusTarget = null) {
   ]);
 
   if (aiResult) {
+    const statusLabelMap = {
+      complete: 'Complete',
+      in_progress: 'In progress',
+      early_start: 'Early start',
+      unreadable: 'Needs clearer ink'
+    };
+    const statusLabel = statusLabelMap[aiResult.status] || 'AI Review';
+    const annCount = aiResult.overlay?.annotations?.length || 0;
+
+    if (annCount > 0) {
+      feedbackOverlayBtn = el('button', {
+        type: 'button',
+        id: 'btn-toggle-ai-overlay',
+        class: 'btn ai-overlay-btn',
+        'aria-pressed': String(isOverlayShown),
+        text: isOverlayShown ? `Dismiss Overlay (${annCount})` : `Reapply Overlay (${annCount})`,
+        onClick: () => {
+          const nextVis = !pencilPad.isOverlayVisible();
+          mockState.overlayVisible.set(key, nextVis);
+          pencilPad.setOverlayVisible(nextVis);
+          syncFeedbackOverlayBtn(nextVis);
+        }
+      });
+    }
+
     leftCol.appendChild(
       el('div', { class: 'reveal-block ai-feedback-block', id: 'mock-ai-result', tabindex: '-1' }, [
         el('div', { class: 'card-meta-row' }, [
-          el('span', { class: 'lab-badge', text: 'AI Estimate (verify against worked solution below)' }),
+          el('span', { class: `lab-badge ai-status-badge is-${aiResult.status || 'in_progress'}`, text: `AI Review: ${statusLabel}` }),
           el('span', { class: 'meta-stat', text: `Est. ${aiResult.estimatedMarks} / ${aiResult.maxMarks}m` })
         ]),
-        el('p', { class: 'prose-block', text: aiResult.transcribedSummary }),
-        aiResult.stepFeedback.length
+        el('p', { class: 'prose-block ai-completed-copy', text: aiResult.completedWork || aiResult.transcribedSummary }),
+        annCount > 0
+          ? el('div', { class: 'ai-overlay-bar' }, [
+              feedbackOverlayBtn,
+              el('div', { class: 'ai-overlay-legend', 'aria-label': 'Overlay color legend' }, [
+                el('span', { class: 'ai-legend-item is-correct', text: 'Correct' }),
+                el('span', { class: 'ai-legend-item is-error', text: 'Fix' }),
+                el('span', { class: 'ai-legend-item is-hint', text: 'Next step' })
+              ])
+            ])
+          : null,
+        aiResult.stepFeedback?.length
           ? el(
               'ul',
-              { class: 'rubric-list' },
+              { class: 'rubric-list ai-step-list' },
               aiResult.stepFeedback.map((sf) =>
-                el('li', {}, [
-                  el('span', { text: sf.status === 'ok' ? '✓' : sf.status === 'issue' ? '✗' : '•', 'aria-hidden': 'true' }),
+                el('li', { class: `ai-step-${sf.status}` }, [
+                  el('span', {
+                    class: 'ai-step-icon',
+                    text: sf.status === 'ok' ? '✓' : sf.status === 'issue' ? '✗' : sf.status === 'next' ? '→' : '•',
+                    'aria-hidden': 'true'
+                  }),
                   el('span', { text: `${sf.step}: ${sf.note}` })
                 ])
               )
             )
+          : null,
+        aiResult.nextSteps?.length
+          ? el('div', { class: 'ai-next-steps-box' }, [
+              el('div', { class: 'ai-next-steps-title', text: 'Guided next steps' }),
+              el(
+                'ol',
+                { class: 'ai-next-steps-list' },
+                aiResult.nextSteps.map((step) => el('li', { text: step }))
+              )
+            ])
           : null,
         aiResult.nextTip ? el('div', { class: 'callout-box', text: `Exam tip: ${aiResult.nextTip}` }) : null
       ])

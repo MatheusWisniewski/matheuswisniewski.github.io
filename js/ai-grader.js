@@ -5,6 +5,8 @@
  * - 30s AbortController timeout, markdown fence stripping, structured error codes
  */
 
+import { normalizeAnnotationCalls } from './pencil-overlay.js';
+
 const API_KEY_STORAGE = 'elec0137.geminiKey.v1';
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 // Current free-tier multimodal models (Dec 2026); strongest handwriting vision first, auto-fallback on 404/429
@@ -15,6 +17,116 @@ export const GEMINI_MODELS = [
   'gemini-4-hydrogen'
 ];
 const REQUEST_TIMEOUT_MS = 60_000;
+
+const OVERLAY_TOOL_NAMES = new Set(['draw_shape', 'draw_line', 'add_text', 'add_mark']);
+
+export const HANDWRITING_TOOLS = [
+  {
+    name: 'draw_shape',
+    description: 'Draw a rectangle, circle, ellipse, or highlight wash on the student scratchpad overlay using normalized 0..1000 image coordinates (x=0 left to 1000 right, y=0 top to 1000 bottom). Use dashed=true with tone="hint" to frame open whitespace where the student should write the next step.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        shape: { type: 'STRING', enum: ['rect', 'circle', 'ellipse', 'highlight'] },
+        x: { type: 'NUMBER', description: 'Left edge (0..1000)' },
+        y: { type: 'NUMBER', description: 'Top edge (0..1000)' },
+        width: { type: 'NUMBER', description: 'Width (20..1000)' },
+        height: { type: 'NUMBER', description: 'Height (20..1000)' },
+        tone: { type: 'STRING', enum: ['correct', 'error', 'hint', 'neutral'] },
+        dashed: { type: 'BOOLEAN', description: 'Use dashed outline for suggested next-step areas or missing diagram blocks' },
+        label: { type: 'STRING', description: 'Optional short tag pinned to the shape (<= 40 chars)' }
+      },
+      required: ['shape', 'x', 'y', 'width', 'height', 'tone']
+    }
+  },
+  {
+    name: 'draw_line',
+    description: 'Draw an arrow, line, dashed guide, underline, or strikethrough between two normalized (0..1000) points on the scratchpad overlay.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        style: { type: 'STRING', enum: ['arrow', 'line', 'dashed_arrow', 'dashed_line', 'underline', 'strikethrough'] },
+        x1: { type: 'NUMBER', description: 'Start x (0..1000)' },
+        y1: { type: 'NUMBER', description: 'Start y (0..1000)' },
+        x2: { type: 'NUMBER', description: 'End x (0..1000)' },
+        y2: { type: 'NUMBER', description: 'End y (0..1000)' },
+        tone: { type: 'STRING', enum: ['correct', 'error', 'hint', 'neutral'] },
+        label: { type: 'STRING', description: 'Optional short midpoint label (<= 40 chars)' }
+      },
+      required: ['style', 'x1', 'y1', 'x2', 'y2', 'tone']
+    }
+  },
+  {
+    name: 'add_text',
+    description: 'Place a crisp text callout, formula correction, or next-step coaching note at normalized (x, y) in 0..1000 on the scratchpad overlay.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        x: { type: 'NUMBER', description: 'Left anchor x (0..1000)' },
+        y: { type: 'NUMBER', description: 'Top anchor y (0..1000)' },
+        text: { type: 'STRING', description: 'Concise annotation text (<= 90 chars)' },
+        tone: { type: 'STRING', enum: ['correct', 'error', 'hint', 'neutral'] },
+        kind: { type: 'STRING', enum: ['callout', 'formula', 'next_step'] }
+      },
+      required: ['x', 'y', 'text', 'tone']
+    }
+  },
+  {
+    name: 'add_mark',
+    description: 'Place a compact teacher mark (check, cross, question, or star) next to a specific handwritten equation or diagram element at normalized (x, y) in 0..1000.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        x: { type: 'NUMBER', description: 'Center x (0..1000)' },
+        y: { type: 'NUMBER', description: 'Center y (0..1000)' },
+        mark: { type: 'STRING', enum: ['check', 'cross', 'question', 'star'] },
+        tone: { type: 'STRING', enum: ['correct', 'error', 'hint', 'neutral'] },
+        label: { type: 'STRING', description: 'Optional tiny tag next to the mark (e.g. "+2m")' }
+      },
+      required: ['x', 'y', 'mark', 'tone']
+    }
+  },
+  {
+    name: 'submit_assessment',
+    description: 'Submit the structured grade, progress recognition (including partial/unfinished attempts), step-by-step feedback, and concrete next steps for the student.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        status: {
+          type: 'STRING',
+          enum: ['complete', 'in_progress', 'early_start', 'unreadable'],
+          description: 'Whether the student finished the task or is still mid-way through'
+        },
+        verdict: { type: 'STRING', enum: ['correct', 'partial', 'incorrect', 'unreadable'] },
+        estimatedMarks: { type: 'NUMBER' },
+        maxMarks: { type: 'NUMBER' },
+        completedWork: {
+          type: 'STRING',
+          description: '1-2 concise sentences identifying what the student has written or drawn so far (even if incomplete)'
+        },
+        stepFeedback: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              step: { type: 'STRING' },
+              status: { type: 'STRING', enum: ['ok', 'issue', 'missing', 'next'] },
+              note: { type: 'STRING' }
+            },
+            required: ['step', 'status', 'note']
+          }
+        },
+        nextSteps: {
+          type: 'ARRAY',
+          items: { type: 'STRING' },
+          description: '1-3 concrete, actionable next steps guiding what the student should write, fix, or compute next'
+        },
+        nextTip: { type: 'STRING', description: 'One short exam technique tip' }
+      },
+      required: ['status', 'verdict', 'estimatedMarks', 'maxMarks', 'completedWork', 'stepFeedback', 'nextSteps']
+    }
+  }
+];
 
 export function getSavedGeminiKey() {
   try {
@@ -54,7 +166,68 @@ export function extractGeminiJsonText(data) {
   return stripJsonFences(answerPart?.text || '');
 }
 
-export async function assessHandwritingWithGemini({ pngDataUrl, question, userTypedAnswers = {} }) {
+/**
+ * Extract all Gemini functionCall objects from a generateContent response payload.
+ */
+export function extractGeminiFunctionCalls(data) {
+  const parts = data?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts)) return [];
+  return parts
+    .filter((p) => p && !p.thought && p.functionCall && typeof p.functionCall.name === 'string')
+    .map((p) => ({
+      name: p.functionCall.name,
+      args: p.functionCall.args && typeof p.functionCall.args === 'object' ? p.functionCall.args : {}
+    }));
+}
+
+function sanitizeAssessmentPayload(raw, question, annotations, imageWidth, imageHeight) {
+  const cleanSteps = Array.isArray(raw?.stepFeedback)
+    ? raw.stepFeedback
+        .filter((item) => item && typeof item === 'object')
+        .slice(0, 8)
+        .map((item) => ({
+          step: String(item.step ?? 'Step'),
+          status: ['ok', 'issue', 'missing', 'next'].includes(item.status) ? item.status : 'issue',
+          note: String(item.note ?? '')
+        }))
+    : [];
+
+  const cleanNextSteps = Array.isArray(raw?.nextSteps)
+    ? raw.nextSteps.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 4)
+    : [];
+
+  const completedWork = String(raw?.completedWork || raw?.transcribedSummary || 'Handwriting inspected.').trim();
+  const status = ['complete', 'in_progress', 'early_start', 'unreadable'].includes(raw?.status)
+    ? raw.status
+    : (raw?.verdict === 'unreadable' ? 'unreadable' : cleanSteps.some((s) => s.status === 'missing' || s.status === 'next') ? 'in_progress' : 'complete');
+
+  return {
+    status,
+    verdict: ['correct', 'partial', 'incorrect', 'unreadable'].includes(raw?.verdict) ? raw.verdict : 'partial',
+    estimatedMarks: Number.isFinite(Number(raw?.estimatedMarks))
+      ? Math.max(0, Math.min(question.marks, Number(raw.estimatedMarks)))
+      : 0,
+    maxMarks: question.marks,
+    completedWork,
+    transcribedSummary: completedWork,
+    stepFeedback: cleanSteps,
+    nextSteps: cleanNextSteps,
+    nextTip: String(raw?.nextTip || '').trim(),
+    overlay: {
+      sourceWidth: Math.max(1, Number(imageWidth) || 720),
+      sourceHeight: Math.max(1, Number(imageHeight) || 460),
+      annotations
+    }
+  };
+}
+
+export async function assessHandwritingWithGemini({
+  pngDataUrl,
+  imageWidth = 720,
+  imageHeight = 460,
+  question,
+  userTypedAnswers = {}
+}) {
   const apiKey = getSavedGeminiKey();
   if (!apiKey) {
     return {
@@ -77,7 +250,8 @@ export async function assessHandwritingWithGemini({ pngDataUrl, question, userTy
   }
 
   const promptText = [
-    'You are a strict, encouraging UCL ELEC0137 (Cloud, Data Centres & Edge Computing) examiner grading a student\'s handwritten iPad scratchpad.',
+    'You are an encouraging, precise UCL ELEC0137 (Cloud, Data Centres & Edge Computing) examiner reviewing a student\'s handwritten iPad Apple Pencil scratchpad.',
+    `Scratchpad image dimensions: ${Math.round(imageWidth)}x${Math.round(imageHeight)} px. All overlay tool coordinates use normalized 0..1000 space (x=0 left to 1000 right; y=0 top to 1000 bottom).`,
     `Question (${question.marks} marks): ${question.prompt}`,
     `Expected checkpoints: ${question.checkpoints.map((c) => `${c.label} = ${c.formatExpected} (${c.marks}m)`).join('; ')}`,
     `Ground-truth worked steps:\n${question.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}`,
@@ -85,22 +259,36 @@ export async function assessHandwritingWithGemini({ pngDataUrl, question, userTy
     Object.keys(userTypedAnswers).length
       ? `Student also entered in Scribble boxes: ${JSON.stringify(userTypedAnswers)}`
       : '',
-    'Inspect the attached handwritten scratchpad image carefully. Return ONLY valid JSON with this exact shape:',
-    '{"verdict":"correct"|"partial"|"incorrect"|"unreadable","estimatedMarks":number,"maxMarks":number,"transcribedSummary":"short 1-2 sentence summary of what you read from the handwriting/diagram","stepFeedback":[{"step":"short step label","status":"ok"|"issue"|"missing","note":"concrete feedback"}],"nextTip":"one short exam tip"}'
+    'IMPORTANT INSTRUCTIONS:',
+    '1. The student may have ONLY PARTIALLY completed the task (or just started a diagram or first equation). Clearly identify what they have already done well, estimate marks earned so far, and guide the concrete next steps.',
+    '2. Call the visual overlay tools (`add_mark`, `draw_shape`, `draw_line`, `add_text`) to annotate directly on top of their scratchpad (aim for 3 to 10 clean, well-placed annotations, never cluttered):',
+    '   - Place green `add_mark` (check) or `draw_line` (underline, tone="correct") on right equations or diagram elements.',
+    '   - Circle or strike mistakes in tone="error" and draw an `arrow` to a short `add_text` (kind="formula" or "callout") showing the fix nearby.',
+    '   - If unfinished, draw a dashed `draw_shape` (tone="hint", dashed=true) or `dashed_arrow` in open whitespace with an `add_text` (kind="next_step", tone="hint") showing what to compute or draw next.',
+    '3. ALWAYS call `submit_assessment` in the same response with the full progress assessment, step feedback, and nextSteps.'
   ].filter(Boolean).join('\n\n');
 
-  // Note: sampling parameters like temperature are deprecated on Gemini 3.x/Helium models
+  const initialContents = [
+    {
+      role: 'user',
+      parts: [
+        { text: promptText },
+        { inlineData: { mimeType: 'image/png', data: base64Png } }
+      ]
+    }
+  ];
+
+  // Note: sampling parameters like temperature are deprecated on Gemini 3.x/Helium models;
+  // omit responseMimeType when using Gemini function calling tools.
   const body = {
-    contents: [
-      {
-        parts: [
-          { text: promptText },
-          { inlineData: { mimeType: 'image/png', data: base64Png } }
-        ]
+    contents: initialContents,
+    tools: [{ functionDeclarations: HANDWRITING_TOOLS }],
+    toolConfig: {
+      functionCallingConfig: {
+        mode: 'ANY'
       }
-    ],
+    },
     generationConfig: {
-      responseMimeType: 'application/json',
       thinkingConfig: {
         thinkingLevel: 'LOW'
       }
@@ -187,11 +375,9 @@ export async function assessHandwritingWithGemini({ pngDataUrl, question, userTy
     };
   }
 
-  let parsed;
+  let data;
   try {
-    const data = await res.json();
-    const rawText = extractGeminiJsonText(data);
-    parsed = JSON.parse(rawText);
+    data = await res.json();
   } catch {
     return {
       ok: false,
@@ -200,30 +386,105 @@ export async function assessHandwritingWithGemini({ pngDataUrl, question, userTy
     };
   }
 
-  const cleanSteps = Array.isArray(parsed?.stepFeedback)
-    ? parsed.stepFeedback
-        .filter((item) => item && typeof item === 'object')
-        .slice(0, 6)
-        .map((item) => ({
-          step: String(item.step ?? 'Step'),
-          status: ['ok', 'issue', 'missing'].includes(item.status) ? item.status : 'issue',
-          note: String(item.note ?? '')
-        }))
-    : [];
+  const allCalls = extractGeminiFunctionCalls(data);
+  const drawCalls = allCalls.filter((c) => OVERLAY_TOOL_NAMES.has(c.name));
+  let assessmentCall = allCalls.find((c) => c.name === 'submit_assessment') || null;
+
+  // If the model emitted only drawing tool calls on turn 1, run a quick turn 2 to collect submit_assessment
+  if (!assessmentCall && drawCalls.length > 0) {
+    const modelContent = data?.candidates?.[0]?.content;
+    if (modelContent) {
+      const followUpBody = {
+        contents: [
+          ...initialContents,
+          modelContent,
+          {
+            role: 'user',
+            parts: drawCalls.map((c) => ({
+              functionResponse: {
+                name: c.name,
+                response: { ok: true, drawn: true }
+              }
+            }))
+          }
+        ],
+        tools: [{ functionDeclarations: HANDWRITING_TOOLS }],
+        toolConfig: {
+          functionCallingConfig: {
+            mode: 'ANY',
+            allowedFunctionNames: ['submit_assessment']
+          }
+        },
+        generationConfig: {
+          thinkingConfig: {
+            thinkingLevel: 'LOW'
+          }
+        }
+      };
+
+      const controller2 = new AbortController();
+      const timeout2 = setTimeout(() => controller2.abort(), REQUEST_TIMEOUT_MS);
+      try {
+        const res2 = await fetch(`${GEMINI_API_BASE}/${usedModel}:generateContent`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey
+          },
+          body: JSON.stringify(followUpBody),
+          signal: controller2.signal
+        });
+        clearTimeout(timeout2);
+        if (res2.ok) {
+          const data2 = await res2.json();
+          const calls2 = extractGeminiFunctionCalls(data2);
+          assessmentCall = calls2.find((c) => c.name === 'submit_assessment') || null;
+        }
+      } catch {
+        clearTimeout(timeout2);
+      }
+    }
+  }
+
+  const annotations = normalizeAnnotationCalls(drawCalls);
+  let parsedAssessment = assessmentCall ? assessmentCall.args : null;
+
+  // Graceful fallback: if a model returned plain JSON text instead of function calls
+  if (!parsedAssessment) {
+    try {
+      const rawText = extractGeminiJsonText(data);
+      if (rawText) parsedAssessment = JSON.parse(rawText);
+    } catch {
+      /* handled below */
+    }
+  }
+
+  if (!parsedAssessment && annotations.length === 0) {
+    return {
+      ok: false,
+      code: 'PARSE',
+      error: 'Gemini returned an unreadable response format. Try again or verify against the step-by-step worked solution below.'
+    };
+  }
 
   return {
     ok: true,
     model: usedModel,
-    result: {
-      verdict: ['correct', 'partial', 'incorrect', 'unreadable'].includes(parsed?.verdict) ? parsed.verdict : 'partial',
-      estimatedMarks: Number.isFinite(Number(parsed?.estimatedMarks))
-        ? Math.max(0, Math.min(question.marks, Number(parsed.estimatedMarks)))
-        : 0,
-      maxMarks: question.marks,
-      transcribedSummary: String(parsed?.transcribedSummary || 'Handwriting inspected.'),
-      stepFeedback: cleanSteps,
-      nextTip: String(parsed?.nextTip || '')
-    }
+    result: sanitizeAssessmentPayload(
+      parsedAssessment || {
+        status: 'in_progress',
+        verdict: 'partial',
+        estimatedMarks: 0,
+        maxMarks: question.marks,
+        completedWork: 'Annotated your scratchpad directly — review the overlay marks and continue to the next step.',
+        stepFeedback: [],
+        nextSteps: []
+      },
+      question,
+      annotations,
+      imageWidth,
+      imageHeight
+    )
   };
 }
 

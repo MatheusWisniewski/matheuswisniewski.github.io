@@ -2700,6 +2700,278 @@ body.pencil-fullscreen-open .mock-canvas-col {
   cursor: crosshair;
 }
 
+/* AI Tool-Call Annotation Overlay (aligned 1:1 with ink, zero interference with Apple Pencil) */
+.pencil-ai-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 4;
+}
+
+.pencil-ai-overlay[hidden] {
+  display: none !important;
+}
+
+.overlay-item {
+  animation: overlay-pop-in 240ms var(--ease-out) both;
+}
+
+@keyframes overlay-pop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.overlay-tone-correct {
+  --ov-stroke: var(--green);
+  --ov-fill: var(--surface-success);
+}
+
+.overlay-tone-error {
+  --ov-stroke: var(--crimson);
+  --ov-fill: var(--surface-crimson);
+}
+
+.overlay-tone-hint {
+  --ov-stroke: var(--amber);
+  --ov-fill: var(--surface-amber);
+}
+
+.overlay-tone-neutral {
+  --ov-stroke: var(--accent-text);
+  --ov-fill: var(--surface-tint);
+}
+
+.overlay-shape {
+  fill: var(--ov-stroke);
+  fill-opacity: 0.08;
+  stroke: var(--ov-stroke);
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.overlay-highlight {
+  fill: var(--ov-stroke);
+  fill-opacity: 0.2;
+  stroke: none;
+}
+
+.overlay-line {
+  stroke: var(--ov-stroke);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  fill: none;
+}
+
+.overlay-line.is-strike {
+  stroke-width: 2.6;
+}
+
+.overlay-arrowhead {
+  fill: var(--ov-stroke);
+}
+
+.overlay-mark-bg {
+  fill: var(--ov-fill);
+  stroke: var(--ov-stroke);
+  stroke-width: 2;
+}
+
+.overlay-mark-glyph {
+  fill: none;
+  stroke: var(--ov-stroke);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.overlay-mark-text {
+  fill: var(--ov-stroke);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.overlay-pill-bg {
+  fill: var(--ov-fill);
+  fill-opacity: 0.94;
+  stroke: var(--ov-stroke);
+  stroke-width: 1.35;
+}
+
+.overlay-pill-accent {
+  fill: var(--ov-stroke);
+}
+
+.overlay-pill-text {
+  fill: var(--ink);
+  font-family: var(--font-sans);
+  font-weight: 600;
+}
+
+.overlay-pill.is-formula .overlay-pill-text {
+  font-family: var(--font-mono);
+  font-weight: 650;
+}
+
+.pencil-overlay-toggle {
+  position: relative;
+}
+
+.pencil-overlay-toggle[hidden] {
+  display: none !important;
+}
+
+.pencil-overlay-toggle[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.pencil-overlay-toggle[aria-pressed="false"] {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--ink-muted);
+}
+
+.pencil-overlay-badge {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pencil-overlay-toggle[aria-pressed="false"] .pencil-overlay-badge {
+  background: var(--ink-subtle);
+  color: var(--surface);
+}
+
+/* AI Feedback Card enhancements (progress status, overlay controls, guided next steps) */
+.ai-status-badge.is-complete {
+  background: var(--surface-success);
+  color: var(--green);
+}
+
+.ai-status-badge.is-in_progress,
+.ai-status-badge.is-early_start {
+  background: var(--surface-amber);
+  color: var(--amber);
+}
+
+.ai-status-badge.is-unreadable {
+  background: var(--surface-crimson);
+  color: var(--crimson);
+}
+
+.ai-completed-copy {
+  margin: var(--sp-2) 0 var(--sp-3);
+}
+
+.ai-overlay-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  margin-bottom: var(--sp-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+
+.ai-overlay-btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 0.8125rem;
+}
+
+.ai-overlay-btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.ai-overlay-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.ai-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ai-legend-item::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.ai-legend-item.is-correct::before { background: var(--green); }
+.ai-legend-item.is-error::before { background: var(--crimson); }
+.ai-legend-item.is-hint::before { background: var(--amber); }
+
+.ai-step-list .ai-step-ok .ai-step-icon { color: var(--green); font-weight: 700; }
+.ai-step-list .ai-step-issue .ai-step-icon { color: var(--crimson); font-weight: 700; }
+.ai-step-list .ai-step-next .ai-step-icon { color: var(--amber); font-weight: 700; }
+
+.ai-next-steps-box {
+  margin-top: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-amber);
+  border: 1px solid color-mix(in oklab, var(--amber) 32%, var(--border));
+}
+
+.ai-next-steps-title {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--amber);
+  margin-bottom: var(--sp-1);
+}
+
+.ai-next-steps-list {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.ai-next-steps-list li {
+  margin-bottom: 4px;
+}
+
+.ai-next-steps-list li:last-child {
+  margin-bottom: 0;
+}
+
 @media (max-width: 640px) {
   .pencil-stage {
     height: 360px;

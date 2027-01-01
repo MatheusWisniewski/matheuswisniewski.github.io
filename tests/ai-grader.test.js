@@ -269,3 +269,193 @@ test('askGeminiTutor streams SSE chunks incrementally via onChunk', async () => 
     globalThis.fetch = prevFetch;
   }
 });
+
+test('assessHandwritingWithGemini sends tool declarations and parses parallel overlay + partial-work assessment calls', async () => {
+  const store = new Map([['elec0137.geminiKey.v1', 'AIzaToolKey']]);
+  const prevStorage = globalThis.localStorage;
+  const prevFetch = globalThis.fetch;
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k)
+  };
+
+  let sentBody = null;
+  globalThis.fetch = async (_url, opts) => {
+    sentBody = JSON.parse(opts.body);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [
+                { thought: true, text: 'Student completed step 1 correctly, has not done step 2 yet.' },
+                {
+                  functionCall: {
+                    name: 'add_mark',
+                    args: { x: 220, y: 150, mark: 'check', tone: 'correct', label: '+4m' }
+                  }
+                },
+                {
+                  functionCall: {
+                    name: 'draw_shape',
+                    args: { shape: 'rect', x: 100, y: 500, width: 650, height: 220, tone: 'hint', dashed: true, label: 'Write Step 2 here' }
+                  }
+                },
+                {
+                  functionCall: {
+                    name: 'draw_line',
+                    args: { style: 'dashed_arrow', x1: 300, y1: 240, x2: 300, y2: 490, tone: 'hint', label: 'Next' }
+                  }
+                },
+                {
+                  functionCall: {
+                    name: 'add_text',
+                    args: { x: 140, y: 560, text: 'Multiply 8 Gb/s by payload fraction (2048 / 2124)', tone: 'hint', kind: 'next_step' }
+                  }
+                },
+                {
+                  functionCall: {
+                    name: 'submit_assessment',
+                    args: {
+                      status: 'in_progress',
+                      verdict: 'partial',
+                      estimatedMarks: 4,
+                      maxMarks: 10,
+                      completedWork: 'You correctly applied the 8b/10b factor to get 8 Gb/s effective wire rate.',
+                      stepFeedback: [
+                        { step: '8b/10b coding rate', status: 'ok', note: '10 Gb/s × 8/10 = 8 Gb/s is spot on.' },
+                        { step: 'Packet overhead', status: 'next', note: 'Now include LRH+GRH+BTH+ICRC+VCRC = 76 B.' }
+                      ],
+                      nextSteps: [
+                        'Add up total header + trailer bytes (8 + 40 + 12 + 4 + 2 = 66 B or check exact slide values).',
+                        'Multiply 8 Gb/s by Payload / Total Packet Size.'
+                      ],
+                      nextTip: 'Write the units (B vs bits) explicitly on each line.'
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      })
+    };
+  };
+
+  try {
+    const res = await assessHandwritingWithGemini({
+      pngDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      imageWidth: 800,
+      imageHeight: 500,
+      question: {
+        marks: 10,
+        prompt: 'Compute cross-subnet IB goodput.',
+        checkpoints: [{ label: 'Goodput', formatExpected: '7.5 Gb/s', marks: 10 }],
+        steps: ['Apply 8/10 coding.', 'Apply payload fraction.'],
+        rubric: ['Correct 8b/10b factor', 'Correct header overhead']
+      }
+    });
+    assert.equal(res.ok, true);
+    assert.equal('responseMimeType' in sentBody.generationConfig, false);
+    assert.equal(sentBody.tools[0].functionDeclarations.length, 5);
+    assert.equal(sentBody.toolConfig.functionCallingConfig.mode, 'ANY');
+    assert.equal(res.result.status, 'in_progress');
+    assert.equal(res.result.estimatedMarks, 4);
+    assert.equal(res.result.nextSteps.length, 2);
+    assert.equal(res.result.overlay.sourceWidth, 800);
+    assert.equal(res.result.overlay.sourceHeight, 500);
+    assert.equal(res.result.overlay.annotations.length, 4);
+  } finally {
+    globalThis.localStorage = prevStorage;
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('assessHandwritingWithGemini runs turn-2 follow-up if model emits drawing calls before submit_assessment', async () => {
+  const store = new Map([['elec0137.geminiKey.v1', 'AIzaTwoTurnKey']]);
+  const prevStorage = globalThis.localStorage;
+  const prevFetch = globalThis.fetch;
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k)
+  };
+
+  let callCount = 0;
+  globalThis.fetch = async () => {
+    callCount += 1;
+    if (callCount === 1) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [
+                  { functionCall: { name: 'add_mark', args: { x: 180, y: 120, mark: 'check', tone: 'correct' } } }
+                ]
+              }
+            }
+          ]
+        })
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [
+                {
+                  functionCall: {
+                    name: 'submit_assessment',
+                    args: {
+                      status: 'early_start',
+                      verdict: 'partial',
+                      estimatedMarks: 2,
+                      maxMarks: 10,
+                      completedWork: 'Good initial diagram setup.',
+                      stepFeedback: [{ step: 'Setup', status: 'ok', note: 'Clear start.' }],
+                      nextSteps: ['Label link bandwidths.']
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      })
+    };
+  };
+
+  try {
+    const res = await assessHandwritingWithGemini({
+      pngDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      imageWidth: 720,
+      imageHeight: 460,
+      question: {
+        marks: 10,
+        prompt: 'Sketch Clos.',
+        checkpoints: [{ label: 'Stages', formatExpected: '3', marks: 10 }],
+        steps: ['Draw 3 stages.'],
+        rubric: ['3 stages']
+      }
+    });
+    assert.equal(callCount, 2);
+    assert.equal(res.ok, true);
+    assert.equal(res.result.status, 'early_start');
+    assert.equal(res.result.overlay.annotations.length, 1);
+  } finally {
+    globalThis.localStorage = prevStorage;
+    globalThis.fetch = prevFetch;
+  }
+});
