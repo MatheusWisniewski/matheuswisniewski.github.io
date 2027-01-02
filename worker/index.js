@@ -200,32 +200,25 @@ async function checkRateLimit(request, env, scope, limit, windowSec) {
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
   const bucket = `${scope}:${(await sha256Hex(ip)).slice(0, 24)}`;
   const nowSec = Math.floor(Date.now() / 1000);
+  const nextReset = nowSec + windowSec;
 
   try {
-    const row = await env.DB.prepare('SELECT count, reset_at FROM rate_limits WHERE bucket = ?')
-      .bind(bucket)
+    const row = await env.DB.prepare(
+      `INSERT INTO rate_limits (bucket, count, reset_at)
+       VALUES (?, 1, ?)
+       ON CONFLICT(bucket) DO UPDATE SET
+         count = CASE WHEN rate_limits.reset_at <= ? THEN 1 ELSE rate_limits.count + 1 END,
+         reset_at = CASE WHEN rate_limits.reset_at <= ? THEN excluded.reset_at ELSE rate_limits.reset_at END
+       RETURNING count, reset_at`
+    )
+      .bind(bucket, nextReset, nowSec, nowSec)
       .first();
 
-    if (!row || row.reset_at <= nowSec) {
-      await env.DB.prepare(
-        `INSERT INTO rate_limits (bucket, count, reset_at) VALUES (?, 1, ?)
-         ON CONFLICT(bucket) DO UPDATE SET count = 1, reset_at = excluded.reset_at`
-      )
-        .bind(bucket, nowSec + windowSec)
-        .run();
-      return { ok: true };
-    }
-
-    if (row.count >= limit) {
+    if (row && row.count > limit) {
       return { ok: false, retryAfter: Math.max(1, row.reset_at - nowSec) };
     }
-
-    await env.DB.prepare('UPDATE rate_limits SET count = count + 1 WHERE bucket = ?')
-      .bind(bucket)
-      .run();
     return { ok: true };
   } catch {
-    // Fail open if rate_limits table has not been migrated yet
     return { ok: true };
   }
 }
@@ -675,26 +668,28 @@ async function handleApi(request, env, url) {
     }
 
     const codeHash = await sha256Hex(rawCode);
-    const row = await env.DB.prepare(
-      `SELECT h.user_id, h.expires_at, u.username, u.email
-       FROM oauth_handoffs h
-       JOIN users u ON u.id = h.user_id
-       WHERE h.code_hash = ?`
+    // Atomic single-use redemption: DELETE ... RETURNING prevents concurrent replay races
+    const handoff = await env.DB.prepare(
+      'DELETE FROM oauth_handoffs WHERE code_hash = ? RETURNING user_id, expires_at'
     )
       .bind(codeHash)
       .first();
 
-    // Always delete immediately (single-use)
-    await env.DB.prepare('DELETE FROM oauth_handoffs WHERE code_hash = ?').bind(codeHash).run();
-
-    if (!row || Date.parse(row.expires_at) <= Date.now()) {
+    if (!handoff || Date.parse(handoff.expires_at) <= Date.now()) {
       return jsonResponse(request, 401, { ok: false, error: 'Sign-in code expired. Please sign in again.' });
     }
 
-    const session = await createSession(env, row.user_id);
+    const user = await env.DB.prepare('SELECT id, username, email FROM users WHERE id = ?')
+      .bind(handoff.user_id)
+      .first();
+    if (!user) {
+      return jsonResponse(request, 401, { ok: false, error: 'Account not found.' });
+    }
+
+    const session = await createSession(env, user.id);
     return jsonResponse(request, 200, {
       ok: true,
-      user: { id: row.user_id, username: row.username, email: row.email || null },
+      user: { id: user.id, username: user.username, email: user.email || null },
       token: session.token,
       expiresAt: session.expiresAt
     });
@@ -721,14 +716,21 @@ async function handleApi(request, env, url) {
     const passwordHash = await hashPassword(creds.password, salt);
     const nowIso = new Date().toISOString();
 
-    await env.DB.batch([
-      env.DB.prepare(
-        'INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES (?, ?, ?, ?, ?)'
-      ).bind(userId, creds.username, passwordHash, salt, nowIso),
-      env.DB.prepare(
-        'INSERT INTO study_state (user_id, cards_json, mock_json, theme, updated_at) VALUES (?, ?, ?, ?, ?)'
-      ).bind(userId, '{}', '{}', 'system', nowIso)
-    ]);
+    try {
+      await env.DB.batch([
+        env.DB.prepare(
+          'INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES (?, ?, ?, ?, ?)'
+        ).bind(userId, creds.username, passwordHash, salt, nowIso),
+        env.DB.prepare(
+          'INSERT INTO study_state (user_id, cards_json, mock_json, theme, updated_at) VALUES (?, ?, ?, ?, ?)'
+        ).bind(userId, '{}', '{}', 'system', nowIso)
+      ]);
+    } catch (err) {
+      if (String(err?.message || '').includes('UNIQUE')) {
+        return jsonResponse(request, 409, { ok: false, error: 'That username is already registered. Try signing in instead.' });
+      }
+      throw err;
+    }
 
     const session = await createSession(env, userId);
     return jsonResponse(request, 201, {
@@ -963,7 +965,11 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) {
-      return handleApi(request, env, url);
+      try {
+        return await handleApi(request, env, url);
+      } catch {
+        return jsonResponse(request, 500, { ok: false, error: 'Internal server error.' });
+      }
     }
     return proxyStaticAsset(request, url);
   }
