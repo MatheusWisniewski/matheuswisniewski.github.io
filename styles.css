@@ -4805,6 +4805,41 @@ body.has-thumb-bar .toast-region {
   flex: 1 1 0;
 }
 
+.sync-google-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+  font-weight: 600;
+}
+
+.sync-google-btn:hover {
+  background: var(--surface-alt);
+}
+
+.sync-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: var(--sp-3) 0;
+  color: var(--ink-muted);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.sync-divider::before,
+.sync-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
 /* ---------- Print CSS (1-page Formula & Summary Sheet) ---------- */
 @media print {
   .top-bar,

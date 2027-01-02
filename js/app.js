@@ -26,7 +26,8 @@ import {
   onAuthChange,
   syncWithCloud,
   scheduleCloudSync,
-  openSyncModal
+  openSyncModal,
+  completeGoogleLoginIfPresent
 } from './cloud-sync.js';
 
 let appState = loadState();
@@ -1806,9 +1807,11 @@ function bootstrap() {
   registerKeyboardShortcuts();
   route();
   initOfflineSupport();
-  if (getAuthSession()) {
-    syncWithCloud({ ...getSyncCallbacks(), quiet: true });
-  }
+  completeGoogleLoginIfPresent(getSyncCallbacks()).then((res) => {
+    if (!res?.handled && getAuthSession()) {
+      syncWithCloud({ ...getSyncCallbacks(), quiet: true });
+    }
+  });
 }
 
 bootstrap();

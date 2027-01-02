@@ -1,19 +1,66 @@
 /**
  * Cloudflare Worker for study.matheuswisniewski.com
- * - Auth API (/api/auth/register, /api/auth/login, /api/auth/logout, /api/auth/me)
- *   using salted PBKDF2-SHA256 password hashing + constant-time verification
+ * - Auth API: username/password (salted PBKDF2-SHA256 + timing-safe compare)
+ *   AND Login with Google (server-side OAuth 2.0 + PKCE + RS256 JWKS verification)
+ * - Security hardening: D1 rate limiting, HTTP security headers (HSTS, CSP frame-ancestors,
+ *   X-Content-Type-Options, Referrer-Policy, Permissions-Policy), prototype-pollution guards,
+ *   and static proxy allowlist blocking repo internals (/worker/*, /tests/*, dotfiles)
  * - Multi-device conflict-free sync API (/api/sync) backed by Cloudflare D1
  * - Transparent static proxy for the ELEC0137 PWA from matheuswisniewski.github.io
  */
 
 const UPSTREAM_ORIGIN = 'https://matheuswisniewski.github.io';
+const WORKER_ORIGIN = 'https://study.matheuswisniewski.com';
 const ALLOWED_ORIGINS = new Set([
-  'https://study.matheuswisniewski.com',
-  'https://matheuswisniewski.github.io'
+  WORKER_ORIGIN,
+  UPSTREAM_ORIGIN
 ]);
 const SESSION_TTL_DAYS = 90;
 const PBKDF2_ITERATIONS = 100_000;
 const MAX_BODY_BYTES = 262_144; // 256 KB
+const MAX_CARDS_COUNT = 500;
+const OAUTH_COOKIE_NAME = '__Host-elec0137_oauth';
+const OAUTH_TTL_SECONDS = 600; // 10 min
+const HANDOFF_TTL_MS = 60_000; // 60 s single-use code
+const DUMMY_SALT_HEX = '00112233445566778899aabbccddeeff';
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MOCK_ALLOWED_KEYS = new Set([
+  'mode',
+  'drillTemplateId',
+  'drillSeed',
+  'examSeed',
+  'examIndex',
+  'examSubmitted',
+  'examFinalScore',
+  'timerSecondsLeft',
+  'examDeadlineMs',
+  'answers',
+  'checked',
+  'revealed',
+  'updatedMs'
+]);
+
+const SECURITY_HEADERS = {
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+  'Cross-Origin-Opener-Policy': 'same-origin-allow-popups'
+};
+
+const APP_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self' https://generativelanguage.googleapis.com https://study.matheuswisniewski.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'none'",
+  "form-action 'self'"
+].join('; ');
 
 function toHex(buf) {
   return Array.from(new Uint8Array(buf))
@@ -29,10 +76,40 @@ function fromHex(hex) {
   return bytes;
 }
 
+function base64UrlEncode(bytes) {
+  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let bin = '';
+  for (let i = 0; i < arr.length; i++) bin += String.fromCharCode(arr[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function base64UrlDecodeToBytes(str) {
+  const padded = String(str || '').replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((String(str || '').length + 3) % 4);
+  const bin = atob(padded);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function base64UrlDecodeJson(str) {
+  const bytes = base64UrlDecodeToBytes(str);
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+function timingSafeStringEqual(a, b) {
+  const enc = new TextEncoder();
+  const ab = enc.encode(String(a || ''));
+  const bb = enc.encode(String(b || ''));
+  if (ab.byteLength !== bb.byteLength) return false;
+  return crypto.subtle.timingSafeEqual(ab, bb);
+}
+
+async function sha256Bytes(text) {
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+}
+
 async function sha256Hex(text) {
-  const data = new TextEncoder().encode(text);
-  const digest = await crypto.subtle.digest('SHA-256', data);
-  return toHex(digest);
+  return toHex(await sha256Bytes(text));
 }
 
 async function hashPassword(password, saltHex) {
@@ -57,6 +134,11 @@ async function hashPassword(password, saltHex) {
 }
 
 async function verifyPassword(password, saltHex, expectedHashHex) {
+  if (!saltHex || !expectedHashHex) {
+    // Burn comparable PBKDF2 time to prevent account-type timing enumeration
+    await hashPassword(password, DUMMY_SALT_HEX);
+    return false;
+  }
   const actualHex = await hashPassword(password, saltHex);
   const a = fromHex(actualHex);
   const b = fromHex(expectedHashHex);
@@ -70,9 +152,15 @@ function randomHex(byteLength = 32) {
   return toHex(buf);
 }
 
+function randomBase64Url(byteLength = 32) {
+  const buf = new Uint8Array(byteLength);
+  crypto.getRandomValues(buf);
+  return base64UrlEncode(buf);
+}
+
 function corsHeaders(request) {
   const origin = request.headers.get('Origin') || '';
-  const allow = ALLOWED_ORIGINS.has(origin) ? origin : 'https://study.matheuswisniewski.com';
+  const allow = ALLOWED_ORIGINS.has(origin) ? origin : WORKER_ORIGIN;
   return {
     'Access-Control-Allow-Origin': allow,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -82,15 +170,64 @@ function corsHeaders(request) {
   };
 }
 
-function jsonResponse(request, status, payload) {
+function jsonResponse(request, status, payload, extraHeaders = {}) {
   return new Response(JSON.stringify(payload), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
-      ...corsHeaders(request)
+      ...SECURITY_HEADERS,
+      ...corsHeaders(request),
+      ...extraHeaders
     }
   });
+}
+
+function parseCookies(request) {
+  const raw = request.headers.get('Cookie') || '';
+  const map = new Map();
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    map.set(k, v);
+  }
+  return map;
+}
+
+async function checkRateLimit(request, env, scope, limit, windowSec) {
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const bucket = `${scope}:${(await sha256Hex(ip)).slice(0, 24)}`;
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  try {
+    const row = await env.DB.prepare('SELECT count, reset_at FROM rate_limits WHERE bucket = ?')
+      .bind(bucket)
+      .first();
+
+    if (!row || row.reset_at <= nowSec) {
+      await env.DB.prepare(
+        `INSERT INTO rate_limits (bucket, count, reset_at) VALUES (?, 1, ?)
+         ON CONFLICT(bucket) DO UPDATE SET count = 1, reset_at = excluded.reset_at`
+      )
+        .bind(bucket, nowSec + windowSec)
+        .run();
+      return { ok: true };
+    }
+
+    if (row.count >= limit) {
+      return { ok: false, retryAfter: Math.max(1, row.reset_at - nowSec) };
+    }
+
+    await env.DB.prepare('UPDATE rate_limits SET count = count + 1 WHERE bucket = ?')
+      .bind(bucket)
+      .run();
+    return { ok: true };
+  } catch {
+    // Fail open if rate_limits table has not been migrated yet
+    return { ok: true };
+  }
 }
 
 async function readJsonBody(request) {
@@ -109,14 +246,14 @@ async function readJsonBody(request) {
   }
 }
 
-function validateCredentials(rawUsername, rawPassword) {
+function validateCredentials(rawUsername, rawPassword, { minPasswordLen = 8 } = {}) {
   const username = String(rawUsername || '').trim().toLowerCase();
   const password = String(rawPassword || '');
   if (!/^[a-z0-9._@+-]{2,64}$/.test(username)) {
     return { ok: false, error: 'Username must be 2–64 characters (letters, numbers, or . _ @ + -).' };
   }
-  if (password.length < 6 || password.length > 128) {
-    return { ok: false, error: 'Password must be between 6 and 128 characters.' };
+  if (password.length < minPasswordLen || password.length > 128) {
+    return { ok: false, error: `Password must be between ${minPasswordLen} and 128 characters.` };
   }
   return { ok: true, username, password };
 }
@@ -126,11 +263,13 @@ async function createSession(env, userId) {
   const tokenHash = await sha256Hex(rawToken);
   const now = new Date();
   const expires = new Date(now.getTime() + SESSION_TTL_DAYS * 86_400_000);
-  await env.DB.prepare(
-    'INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)'
-  )
-    .bind(tokenHash, userId, now.toISOString(), expires.toISOString())
-    .run();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND expires_at <= ?')
+      .bind(userId, now.toISOString()),
+    env.DB.prepare(
+      'INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)'
+    ).bind(tokenHash, userId, now.toISOString(), expires.toISOString())
+  ]);
   return { token: rawToken, expiresAt: expires.toISOString() };
 }
 
@@ -138,10 +277,10 @@ async function authenticateRequest(request, env) {
   const auth = request.headers.get('Authorization') || '';
   if (!auth.startsWith('Bearer ')) return null;
   const rawToken = auth.slice(7).trim();
-  if (!rawToken || rawToken.length < 32) return null;
+  if (!rawToken || rawToken.length < 32 || rawToken.length > 256) return null;
   const tokenHash = await sha256Hex(rawToken);
   const row = await env.DB.prepare(
-    `SELECT s.user_id, s.expires_at, u.username
+    `SELECT s.user_id, s.expires_at, u.username, u.email
      FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ?`
@@ -153,28 +292,141 @@ async function authenticateRequest(request, env) {
     await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(tokenHash).run();
     return null;
   }
-  return { userId: row.user_id, username: row.username, tokenHash };
+  return { userId: row.user_id, username: row.username, email: row.email || null, tokenHash };
+}
+
+/**
+ * Verify a Google OIDC ID token JWT (RS256) against Google's JWKS endpoint.
+ */
+async function verifyGoogleIdToken(idToken, expectedClientId, expectedNonce) {
+  const parts = String(idToken || '').split('.');
+  if (parts.length !== 3) throw new Error('Malformed Google ID token.');
+  const [headerB64, payloadB64, sigB64] = parts;
+  const header = base64UrlDecodeJson(headerB64);
+  const payload = base64UrlDecodeJson(payloadB64);
+
+  if (header.alg !== 'RS256' || !header.kid) {
+    throw new Error('Unsupported Google ID token algorithm.');
+  }
+  if (payload.iss !== 'https://accounts.google.com' && payload.iss !== 'accounts.google.com') {
+    throw new Error('Invalid Google token issuer.');
+  }
+  if (payload.aud !== expectedClientId) {
+    throw new Error('Google token audience mismatch.');
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!Number.isFinite(payload.exp) || payload.exp <= nowSec - 60) {
+    throw new Error('Google ID token expired.');
+  }
+  if (expectedNonce && !timingSafeStringEqual(payload.nonce || '', expectedNonce)) {
+    throw new Error('Google token nonce mismatch.');
+  }
+  if (payload.email_verified !== true || !payload.sub || !payload.email) {
+    throw new Error('Google account email is not verified.');
+  }
+
+  const jwksRes = await fetch('https://www.googleapis.com/oauth2/v3/certs', {
+    cf: { cacheTtl: 3600, cacheEverything: true }
+  });
+  if (!jwksRes.ok) throw new Error('Could not fetch Google JWKS.');
+  const jwks = await jwksRes.json();
+  const jwk = Array.isArray(jwks?.keys) ? jwks.keys.find((k) => k.kid === header.kid) : null;
+  if (!jwk) throw new Error('Signing key not found in Google JWKS.');
+
+  const cryptoKey = await crypto.subtle.importKey(
+    'jwk',
+    jwk,
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['verify']
+  );
+
+  const signingInput = new TextEncoder().encode(`${headerB64}.${payloadB64}`);
+  const signature = base64UrlDecodeToBytes(sigB64);
+  const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', cryptoKey, signature, signingInput);
+  if (!valid) throw new Error('Invalid Google ID token signature.');
+
+  return {
+    sub: String(payload.sub),
+    email: String(payload.email).trim().toLowerCase(),
+    name: String(payload.name || '').trim()
+  };
+}
+
+async function findOrCreateGoogleUser(env, { sub, email }) {
+  // 1. Existing Google-linked user
+  let user = await env.DB.prepare('SELECT id, username, email FROM users WHERE google_sub = ?')
+    .bind(sub)
+    .first();
+  if (user) return user;
+
+  // 2. Link to existing account whose verified email matches username or email
+  user = await env.DB.prepare('SELECT id, username, email FROM users WHERE email = ? OR username = ?')
+    .bind(email, email)
+    .first();
+  if (user) {
+    await env.DB.prepare('UPDATE users SET google_sub = ?, email = ? WHERE id = ?')
+      .bind(sub, email, user.id)
+      .run();
+    return { id: user.id, username: user.username, email };
+  }
+
+  // 3. Create new Google-backed user
+  const userId = crypto.randomUUID();
+  const nowIso = new Date().toISOString();
+  let candidateUsername = email.replace(/[^a-z0-9._@+-]/g, '').slice(0, 64) || `user-${sub.slice(0, 8)}`;
+  const clash = await env.DB.prepare('SELECT id FROM users WHERE username = ?')
+    .bind(candidateUsername)
+    .first();
+  if (clash) {
+    candidateUsername = `${candidateUsername.slice(0, 54)}-${randomHex(4)}`;
+  }
+
+  await env.DB.batch([
+    env.DB.prepare(
+      'INSERT INTO users (id, username, password_hash, password_salt, google_sub, email, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    ).bind(userId, candidateUsername, '', '', sub, email, nowIso),
+    env.DB.prepare(
+      'INSERT INTO study_state (user_id, cards_json, mock_json, theme, updated_at) VALUES (?, ?, ?, ?, ?)'
+    ).bind(userId, '{}', '{}', 'system', nowIso)
+  ]);
+
+  return { id: userId, username: candidateUsername, email };
 }
 
 /**
  * Conflict-free merge for Leitner card records:
  * keeps the record with the most recent lastReviewedUtc (or higher reviews count on tie).
+ * Guards against prototype pollution and unbounded keys.
  */
 export function mergeCardMaps(existing = {}, incoming = {}) {
-  const merged = { ...existing };
-  if (!incoming || typeof incoming !== 'object') return merged;
+  const merged = Object.create(null);
+  if (existing && typeof existing === 'object') {
+    for (const [k, v] of Object.entries(existing)) {
+      if (!FORBIDDEN_KEYS.has(k)) merged[k] = v;
+    }
+  }
+  if (!incoming || typeof incoming !== 'object') return { ...merged };
 
+  let count = Object.keys(merged).length;
   for (const [cardId, rec] of Object.entries(incoming)) {
+    if (FORBIDDEN_KEYS.has(cardId)) continue;
+    if (!/^[a-z0-9._-]{1,80}$/i.test(cardId)) continue;
     if (!rec || typeof rec !== 'object') continue;
     const box = Number(rec.box);
     const reviews = Number(rec.reviews);
-    if (![1, 2, 3].includes(box) || !Number.isFinite(reviews) || reviews < 0) continue;
+    if (![1, 2, 3].includes(box) || !Number.isFinite(reviews) || reviews < 0 || reviews > 100_000) continue;
+
+    if (!(cardId in merged)) {
+      if (count >= MAX_CARDS_COUNT) continue;
+      count += 1;
+    }
 
     const clean = {
       box,
-      dueDay: String(rec.dueDay || ''),
+      dueDay: String(rec.dueDay || '').slice(0, 32),
       reviews: Math.floor(reviews),
-      lastReviewedUtc: rec.lastReviewedUtc ? String(rec.lastReviewedUtc) : null
+      lastReviewedUtc: rec.lastReviewedUtc ? String(rec.lastReviewedUtc).slice(0, 40) : null
     };
 
     const prev = merged[cardId];
@@ -189,7 +441,20 @@ export function mergeCardMaps(existing = {}, incoming = {}) {
       merged[cardId] = clean;
     }
   }
-  return merged;
+  return { ...merged };
+}
+
+function sanitizeFlatDict(obj, maxEntries = 250) {
+  const out = {};
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return out;
+  let n = 0;
+  for (const [k, v] of Object.entries(obj)) {
+    if (FORBIDDEN_KEYS.has(k) || k.length > 120) continue;
+    if (n >= maxEntries) break;
+    out[k] = v;
+    n += 1;
+  }
+  return out;
 }
 
 export function mergeMockState(existing = {}, incoming = {}) {
@@ -200,11 +465,20 @@ export function mergeMockState(existing = {}, incoming = {}) {
   const primary = nextTs >= prevTs ? incoming : base;
   const secondary = nextTs >= prevTs ? base : incoming;
 
-  const mergeDict = (a, b) => ({ ...(b && typeof b === 'object' ? b : {}), ...(a && typeof a === 'object' ? a : {}) });
+  const pickAllowed = (src) => {
+    const out = {};
+    if (!src || typeof src !== 'object') return out;
+    for (const [k, v] of Object.entries(src)) {
+      if (MOCK_ALLOWED_KEYS.has(k) && !FORBIDDEN_KEYS.has(k)) out[k] = v;
+    }
+    return out;
+  };
+
+  const mergeDict = (a, b) => ({ ...sanitizeFlatDict(b), ...sanitizeFlatDict(a) });
 
   return {
-    ...secondary,
-    ...primary,
+    ...pickAllowed(secondary),
+    ...pickAllowed(primary),
     answers: mergeDict(primary.answers, secondary.answers),
     checked: mergeDict(primary.checked, secondary.checked),
     revealed: mergeDict(primary.revealed, secondary.revealed),
@@ -212,16 +486,229 @@ export function mergeMockState(existing = {}, incoming = {}) {
   };
 }
 
+export function isAllowedStaticPath(pathname) {
+  if (!pathname || !pathname.startsWith('/')) return false;
+  if (pathname.includes('..') || pathname.includes('\\')) return false;
+  const lower = pathname.toLowerCase();
+  if (
+    lower.startsWith('/worker/') ||
+    lower === '/worker' ||
+    lower.startsWith('/tests/') ||
+    lower === '/tests' ||
+    lower.startsWith('/.') ||
+    lower.includes('/.') ||
+    lower === '/wrangler.jsonc' ||
+    lower === '/wrangler.toml' ||
+    lower === '/build-preview.mjs' ||
+    lower === '/package.json' ||
+    lower === '/package-lock.json'
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function resolveSafeReturnOrigin(raw) {
+  try {
+    const u = new URL(String(raw || ''));
+    if (ALLOWED_ORIGINS.has(u.origin)) return u.origin;
+  } catch {
+    /* ignore */
+  }
+  return WORKER_ORIGIN;
+}
+
 async function handleApi(request, env, url) {
   if (request.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: corsHeaders(request) });
+    return new Response(null, { status: 204, headers: { ...SECURITY_HEADERS, ...corsHeaders(request) } });
+  }
+
+  // GET /api/auth/providers
+  if (url.pathname === '/api/auth/providers' && request.method === 'GET') {
+    const googleEnabled = Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+    return jsonResponse(request, 200, { ok: true, google: googleEnabled });
+  }
+
+  // GET /api/auth/google/start — redirect to Google OAuth 2.0 with PKCE + state + nonce
+  if (url.pathname === '/api/auth/google/start' && request.method === 'GET') {
+    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+      return jsonResponse(request, 503, { ok: false, error: 'Google sign-in is not configured yet.' });
+    }
+    const rl = await checkRateLimit(request, env, 'google_start', 20, 900);
+    if (!rl.ok) {
+      return jsonResponse(request, 429, { ok: false, error: 'Too many sign-in attempts. Please wait a few minutes.' }, { 'Retry-After': String(rl.retryAfter) });
+    }
+
+    const returnOrigin = resolveSafeReturnOrigin(url.searchParams.get('return_to'));
+    const state = randomBase64Url(24);
+    const nonce = randomBase64Url(16);
+    const codeVerifier = randomBase64Url(32);
+    const codeChallenge = base64UrlEncode(await sha256Bytes(codeVerifier));
+    const redirectUri = `${WORKER_ORIGIN}/api/auth/google/callback`;
+
+    const cookiePayload = base64UrlEncode(
+      new TextEncoder().encode(JSON.stringify({ state, nonce, codeVerifier, returnOrigin }))
+    );
+
+    const googleAuthUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    googleAuthUrl.searchParams.set('client_id', env.GOOGLE_CLIENT_ID);
+    googleAuthUrl.searchParams.set('redirect_uri', redirectUri);
+    googleAuthUrl.searchParams.set('response_type', 'code');
+    googleAuthUrl.searchParams.set('scope', 'openid email profile');
+    googleAuthUrl.searchParams.set('state', state);
+    googleAuthUrl.searchParams.set('nonce', nonce);
+    googleAuthUrl.searchParams.set('code_challenge', codeChallenge);
+    googleAuthUrl.searchParams.set('code_challenge_method', 'S256');
+    googleAuthUrl.searchParams.set('prompt', 'select_account');
+
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: googleAuthUrl.toString(),
+        'Cache-Control': 'no-store',
+        'Set-Cookie': `${OAUTH_COOKIE_NAME}=${cookiePayload}; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=${OAUTH_TTL_SECONDS}`,
+        ...SECURITY_HEADERS
+      }
+    });
+  }
+
+  // GET /api/auth/google/callback — verify state, exchange PKCE code, verify Google JWT, issue 60s handoff
+  if (url.pathname === '/api/auth/google/callback' && request.method === 'GET') {
+    const clearCookie = `${OAUTH_COOKIE_NAME}=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=0`;
+    const redirectWithError = (origin, msg) =>
+      new Response(null, {
+        status: 302,
+        headers: {
+          Location: `${origin}/?auth_error=${encodeURIComponent(msg)}#home`,
+          'Cache-Control': 'no-store',
+          'Set-Cookie': clearCookie,
+          ...SECURITY_HEADERS
+        }
+      });
+
+    const cookies = parseCookies(request);
+    const rawCookie = cookies.get(OAUTH_COOKIE_NAME);
+    if (!rawCookie) {
+      return redirectWithError(WORKER_ORIGIN, 'Google sign-in session expired. Please try again.');
+    }
+
+    let oauthCtx;
+    try {
+      oauthCtx = base64UrlDecodeJson(rawCookie);
+    } catch {
+      return redirectWithError(WORKER_ORIGIN, 'Invalid sign-in state. Please try again.');
+    }
+
+    const returnOrigin = resolveSafeReturnOrigin(oauthCtx.returnOrigin);
+    const oauthErr = url.searchParams.get('error');
+    if (oauthErr) {
+      return redirectWithError(returnOrigin, 'Google sign-in was cancelled.');
+    }
+
+    const returnedState = url.searchParams.get('state') || '';
+    const authCode = url.searchParams.get('code') || '';
+    if (!authCode || !timingSafeStringEqual(returnedState, oauthCtx.state || '')) {
+      return redirectWithError(returnOrigin, 'Security check failed (state mismatch). Please try again.');
+    }
+
+    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+      return redirectWithError(returnOrigin, 'Google sign-in is not configured.');
+    }
+
+    try {
+      const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code: authCode,
+          client_id: env.GOOGLE_CLIENT_ID,
+          client_secret: env.GOOGLE_CLIENT_SECRET,
+          redirect_uri: `${WORKER_ORIGIN}/api/auth/google/callback`,
+          grant_type: 'authorization_code',
+          code_verifier: oauthCtx.codeVerifier
+        })
+      });
+      if (!tokenRes.ok) {
+        return redirectWithError(returnOrigin, 'Could not verify Google sign-in. Please retry.');
+      }
+      const tokenData = await tokenRes.json();
+      const profile = await verifyGoogleIdToken(tokenData.id_token, env.GOOGLE_CLIENT_ID, oauthCtx.nonce);
+      const user = await findOrCreateGoogleUser(env, profile);
+
+      // Issue a 60-second single-use handoff code so the real session token never enters URLs
+      const rawHandoff = randomBase64Url(32);
+      const handoffHash = await sha256Hex(rawHandoff);
+      const nowIso = new Date().toISOString();
+      const expIso = new Date(Date.now() + HANDOFF_TTL_MS).toISOString();
+
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM oauth_handoffs WHERE expires_at <= ?').bind(nowIso),
+        env.DB.prepare('INSERT INTO oauth_handoffs (code_hash, user_id, expires_at) VALUES (?, ?, ?)')
+          .bind(handoffHash, user.id, expIso)
+      ]);
+
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: `${returnOrigin}/?google_code=${encodeURIComponent(rawHandoff)}#home`,
+          'Cache-Control': 'no-store',
+          'Set-Cookie': clearCookie,
+          ...SECURITY_HEADERS
+        }
+      });
+    } catch {
+      return redirectWithError(returnOrigin, 'Google verification failed. Please try again.');
+    }
+  }
+
+  // POST /api/auth/google/exchange — trade 60s single-use handoff code for session token
+  if (url.pathname === '/api/auth/google/exchange' && request.method === 'POST') {
+    const rl = await checkRateLimit(request, env, 'google_exchange', 20, 900);
+    if (!rl.ok) {
+      return jsonResponse(request, 429, { ok: false, error: 'Too many requests.' }, { 'Retry-After': String(rl.retryAfter) });
+    }
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return jsonResponse(request, 400, { ok: false, error: parsed.error });
+    const rawCode = String(parsed.data.code || '').trim();
+    if (rawCode.length < 24 || rawCode.length > 128) {
+      return jsonResponse(request, 400, { ok: false, error: 'Invalid sign-in code.' });
+    }
+
+    const codeHash = await sha256Hex(rawCode);
+    const row = await env.DB.prepare(
+      `SELECT h.user_id, h.expires_at, u.username, u.email
+       FROM oauth_handoffs h
+       JOIN users u ON u.id = h.user_id
+       WHERE h.code_hash = ?`
+    )
+      .bind(codeHash)
+      .first();
+
+    // Always delete immediately (single-use)
+    await env.DB.prepare('DELETE FROM oauth_handoffs WHERE code_hash = ?').bind(codeHash).run();
+
+    if (!row || Date.parse(row.expires_at) <= Date.now()) {
+      return jsonResponse(request, 401, { ok: false, error: 'Sign-in code expired. Please sign in again.' });
+    }
+
+    const session = await createSession(env, row.user_id);
+    return jsonResponse(request, 200, {
+      ok: true,
+      user: { id: row.user_id, username: row.username, email: row.email || null },
+      token: session.token,
+      expiresAt: session.expiresAt
+    });
   }
 
   // POST /api/auth/register
   if (url.pathname === '/api/auth/register' && request.method === 'POST') {
+    const rl = await checkRateLimit(request, env, 'register', 5, 3600);
+    if (!rl.ok) {
+      return jsonResponse(request, 429, { ok: false, error: 'Too many account creations from this network. Try again later.' }, { 'Retry-After': String(rl.retryAfter) });
+    }
     const parsed = await readJsonBody(request);
     if (!parsed.ok) return jsonResponse(request, 400, { ok: false, error: parsed.error });
-    const creds = validateCredentials(parsed.data.username, parsed.data.password);
+    const creds = validateCredentials(parsed.data.username, parsed.data.password, { minPasswordLen: 8 });
     if (!creds.ok) return jsonResponse(request, 400, { ok: false, error: creds.error });
 
     const existing = await env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(creds.username).first();
@@ -254,9 +741,13 @@ async function handleApi(request, env, url) {
 
   // POST /api/auth/login
   if (url.pathname === '/api/auth/login' && request.method === 'POST') {
+    const rl = await checkRateLimit(request, env, 'login', 10, 900);
+    if (!rl.ok) {
+      return jsonResponse(request, 429, { ok: false, error: 'Too many sign-in attempts. Please wait 15 minutes.' }, { 'Retry-After': String(rl.retryAfter) });
+    }
     const parsed = await readJsonBody(request);
     if (!parsed.ok) return jsonResponse(request, 400, { ok: false, error: parsed.error });
-    const creds = validateCredentials(parsed.data.username, parsed.data.password);
+    const creds = validateCredentials(parsed.data.username, parsed.data.password, { minPasswordLen: 6 });
     if (!creds.ok) return jsonResponse(request, 400, { ok: false, error: creds.error });
 
     const user = await env.DB.prepare(
@@ -265,7 +756,11 @@ async function handleApi(request, env, url) {
       .bind(creds.username)
       .first();
 
-    if (!user || !(await verifyPassword(creds.password, user.password_salt, user.password_hash))) {
+    const valid = user
+      ? await verifyPassword(creds.password, user.password_salt, user.password_hash)
+      : await verifyPassword(creds.password, '', '');
+
+    if (!user || !valid) {
       return jsonResponse(request, 401, { ok: false, error: 'Incorrect username or password.' });
     }
 
@@ -291,7 +786,10 @@ async function handleApi(request, env, url) {
   if (url.pathname === '/api/auth/me' && request.method === 'GET') {
     const auth = await authenticateRequest(request, env);
     if (!auth) return jsonResponse(request, 401, { ok: false, error: 'Not signed in.' });
-    return jsonResponse(request, 200, { ok: true, user: { id: auth.userId, username: auth.username } });
+    return jsonResponse(request, 200, {
+      ok: true,
+      user: { id: auth.userId, username: auth.username, email: auth.email }
+    });
   }
 
   // GET /api/sync
@@ -317,6 +815,10 @@ async function handleApi(request, env, url) {
 
   // POST /api/sync — conflict-free merge & return canonical state
   if (url.pathname === '/api/sync' && request.method === 'POST') {
+    const rl = await checkRateLimit(request, env, 'sync', 60, 900);
+    if (!rl.ok) {
+      return jsonResponse(request, 429, { ok: false, error: 'Sync rate limit reached. Try again shortly.' }, { 'Retry-After': String(rl.retryAfter) });
+    }
     const auth = await authenticateRequest(request, env);
     if (!auth) return jsonResponse(request, 401, { ok: false, error: 'Sign in required.' });
 
@@ -365,20 +867,30 @@ async function handleApi(request, env, url) {
 
 async function proxyStaticAsset(request, url) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
-    return new Response('Method Not Allowed', { status: 405 });
+    return new Response('Method Not Allowed', { status: 405, headers: SECURITY_HEADERS });
   }
+  if (!isAllowedStaticPath(url.pathname)) {
+    return new Response('Not Found', { status: 404, headers: SECURITY_HEADERS });
+  }
+
   const upstreamUrl = `${UPSTREAM_ORIGIN}${url.pathname}${url.search}`;
-  const isSw = url.pathname === '/sw.js' || url.pathname === '/' || url.pathname === '/index.html';
+  const isHtmlOrSw = url.pathname === '/sw.js' || url.pathname === '/' || url.pathname === '/index.html';
   const upstreamRes = await fetch(upstreamUrl, {
     method: request.method,
     headers: {
       Accept: request.headers.get('Accept') || '*/*'
     },
-    cf: isSw ? { cacheTtl: 0, cacheEverything: false } : { cacheTtl: 300, cacheEverything: true }
+    cf: isHtmlOrSw ? { cacheTtl: 0, cacheEverything: false } : { cacheTtl: 300, cacheEverything: true }
   });
 
   const headers = new Headers(upstreamRes.headers);
-  if (isSw) {
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+    headers.set(k, v);
+  }
+  if (url.pathname === '/' || url.pathname === '/index.html') {
+    headers.set('Content-Security-Policy', APP_CSP);
+  }
+  if (isHtmlOrSw) {
     headers.set('Cache-Control', 'no-cache, must-revalidate');
   }
   return new Response(upstreamRes.body, {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeCardMaps, mergeMockState } from '../worker/index.js';
+import { mergeCardMaps, mergeMockState, isAllowedStaticPath } from '../worker/index.js';
 
 test('mergeCardMaps merges disjoint cards and keeps newer lastReviewedUtc or higher reviews on conflict', () => {
   const existing = {
@@ -40,4 +40,30 @@ test('mergeMockState merges answers/checked/revealed across devices without losi
   assert.equal(merged.checked.q1, true);
   assert.equal(merged.checked.q2, true);
   assert.equal(merged.revealed.q1, true);
+});
+
+test('isAllowedStaticPath blocks internal repo files, dotfiles, and traversal', () => {
+  assert.equal(isAllowedStaticPath('/'), true);
+  assert.equal(isAllowedStaticPath('/index.html'), true);
+  assert.equal(isAllowedStaticPath('/js/app.js'), true);
+  assert.equal(isAllowedStaticPath('/images/cards/w1-ib-packet.webp'), true);
+  assert.equal(isAllowedStaticPath('/worker/index.js'), false);
+  assert.equal(isAllowedStaticPath('/worker/schema.sql'), false);
+  assert.equal(isAllowedStaticPath('/tests/sync.test.js'), false);
+  assert.equal(isAllowedStaticPath('/wrangler.jsonc'), false);
+  assert.equal(isAllowedStaticPath('/.git/config'), false);
+  assert.equal(isAllowedStaticPath('/js/../worker/index.js'), false);
+});
+
+test('mergeCardMaps and mergeMockState strip prototype pollution and unknown keys', () => {
+  const polluted = JSON.parse('{"__proto__":{"box":3,"reviews":1},"constructor":{"box":3,"reviews":1},"w1.ok":{"box":2,"reviews":1,"dueDay":"2027-01-03"}}');
+  const merged = mergeCardMaps({}, polluted);
+  assert.equal(Object.prototype.hasOwnProperty.call(merged, '__proto__'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(merged, 'constructor'), false);
+  assert.equal(merged['w1.ok'].box, 2);
+
+  const mockMerged = mergeMockState({}, JSON.parse('{"updatedMs":500,"evilKey":"x","answers":{"__proto__":"bad","q1":"ok"}}'));
+  assert.equal('evilKey' in mockMerged, false);
+  assert.equal(Object.prototype.hasOwnProperty.call(mockMerged.answers, '__proto__'), false);
+  assert.equal(mockMerged.answers.q1, 'ok');
 });
