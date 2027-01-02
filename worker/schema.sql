@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_salt TEXT NOT NULL DEFAULT '',
   google_sub TEXT UNIQUE,
   email TEXT,
+  avatar_url TEXT,
   created_at TEXT NOT NULL
 );
 

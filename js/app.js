@@ -1783,9 +1783,46 @@ function bootstrap() {
   const syncBtn = document.getElementById('sync-account-btn');
   const syncAccountIcon = (session) => {
     if (!syncBtn) return;
+    const validAvatar =
+      typeof session?.avatarUrl === 'string' &&
+      session.avatarUrl.startsWith('https://lh3.googleusercontent.com/');
     syncBtn.classList.toggle('is-signed-in', Boolean(session));
+    syncBtn.classList.toggle('has-avatar', validAvatar);
     syncBtn.title = session ? `Signed in as ${session.username} (Cloud sync active)` : 'Sign in to sync across devices';
     syncBtn.setAttribute('aria-label', syncBtn.title);
+
+    if (validAvatar) {
+      const existingImg = syncBtn.querySelector('img.sync-avatar-img');
+      if (!existingImg || existingImg.getAttribute('src') !== session.avatarUrl) {
+        clearNode(syncBtn);
+        const img = el('img', {
+          class: 'sync-avatar-img',
+          src: session.avatarUrl,
+          alt: '',
+          referrerpolicy: 'no-referrer',
+          decoding: 'async'
+        });
+        img.addEventListener('error', () => {
+          syncBtn.classList.remove('has-avatar');
+          clearNode(syncBtn);
+          syncBtn.appendChild(
+            svgEl('svg', { width: '17', height: '17', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, [
+              svgEl('path', { d: 'M20 21a8 8 0 0 0-16 0' }),
+              svgEl('circle', { cx: '12', cy: '8', r: '4' })
+            ])
+          );
+        });
+        syncBtn.appendChild(img);
+      }
+    } else if (syncBtn.querySelector('img.sync-avatar-img')) {
+      clearNode(syncBtn);
+      syncBtn.appendChild(
+        svgEl('svg', { width: '17', height: '17', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, [
+          svgEl('path', { d: 'M20 21a8 8 0 0 0-16 0' }),
+          svgEl('circle', { cx: '12', cy: '8', r: '4' })
+        ])
+      );
+    }
   };
   syncAccountIcon(getAuthSession());
   onAuthChange((session) => {

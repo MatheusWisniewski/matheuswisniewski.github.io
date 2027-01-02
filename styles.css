@@ -4702,7 +4702,21 @@ body.has-thumb-bar .toast-region {
   position: relative;
 }
 
-.sync-account-btn.is-signed-in::after {
+.sync-account-btn.has-avatar {
+  padding: 0;
+  overflow: hidden;
+  border-radius: 999px;
+}
+
+.sync-avatar-img {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  object-fit: cover;
+  display: block;
+}
+
+.sync-account-btn.is-signed-in:not(.has-avatar)::after {
   content: '';
   position: absolute;
   top: 7px;
@@ -4712,6 +4726,21 @@ body.has-thumb-bar .toast-region {
   border-radius: 999px;
   background: var(--green);
   box-shadow: 0 0 0 2px var(--bg);
+}
+
+.sync-modal-user-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sync-modal-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  flex: 0 0 auto;
 }
 
 .sync-modal-backdrop {

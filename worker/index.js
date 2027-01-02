@@ -53,7 +53,7 @@ const APP_CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self'",
-  "img-src 'self' data:",
+  "img-src 'self' data: https://lh3.googleusercontent.com",
   "font-src 'self'",
   "connect-src 'self' https://generativelanguage.googleapis.com https://study.matheuswisniewski.com",
   "object-src 'none'",
@@ -273,7 +273,7 @@ async function authenticateRequest(request, env) {
   if (!rawToken || rawToken.length < 32 || rawToken.length > 256) return null;
   const tokenHash = await sha256Hex(rawToken);
   const row = await env.DB.prepare(
-    `SELECT s.user_id, s.expires_at, u.username, u.email
+    `SELECT s.user_id, s.expires_at, u.username, u.email, u.avatar_url
      FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ?`
@@ -285,7 +285,21 @@ async function authenticateRequest(request, env) {
     await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(tokenHash).run();
     return null;
   }
-  return { userId: row.user_id, username: row.username, email: row.email || null, tokenHash };
+  return {
+    userId: row.user_id,
+    username: row.username,
+    email: row.email || null,
+    avatarUrl: row.avatar_url || null,
+    tokenHash
+  };
+}
+
+function sanitizeGoogleAvatarUrl(raw) {
+  const s = String(raw || '').trim();
+  if (s.startsWith('https://lh3.googleusercontent.com/') && s.length <= 512) {
+    return s;
+  }
+  return null;
 }
 
 /**
@@ -342,26 +356,32 @@ async function verifyGoogleIdToken(idToken, expectedClientId, expectedNonce) {
   return {
     sub: String(payload.sub),
     email: String(payload.email).trim().toLowerCase(),
-    name: String(payload.name || '').trim()
+    name: String(payload.name || '').trim(),
+    avatarUrl: sanitizeGoogleAvatarUrl(payload.picture)
   };
 }
 
-async function findOrCreateGoogleUser(env, { sub, email }) {
+async function findOrCreateGoogleUser(env, { sub, email, avatarUrl }) {
   // 1. Existing Google-linked user
-  let user = await env.DB.prepare('SELECT id, username, email FROM users WHERE google_sub = ?')
+  let user = await env.DB.prepare('SELECT id, username, email, avatar_url FROM users WHERE google_sub = ?')
     .bind(sub)
     .first();
-  if (user) return user;
+  if (user) {
+    if (avatarUrl && avatarUrl !== user.avatar_url) {
+      await env.DB.prepare('UPDATE users SET avatar_url = ? WHERE id = ?').bind(avatarUrl, user.id).run();
+    }
+    return { id: user.id, username: user.username, email: user.email || email, avatarUrl: avatarUrl || user.avatar_url || null };
+  }
 
   // 2. Link to existing account whose verified email matches username or email
-  user = await env.DB.prepare('SELECT id, username, email FROM users WHERE email = ? OR username = ?')
+  user = await env.DB.prepare('SELECT id, username, email, avatar_url FROM users WHERE email = ? OR username = ?')
     .bind(email, email)
     .first();
   if (user) {
-    await env.DB.prepare('UPDATE users SET google_sub = ?, email = ? WHERE id = ?')
-      .bind(sub, email, user.id)
+    await env.DB.prepare('UPDATE users SET google_sub = ?, email = ?, avatar_url = ? WHERE id = ?')
+      .bind(sub, email, avatarUrl || user.avatar_url || null, user.id)
       .run();
-    return { id: user.id, username: user.username, email };
+    return { id: user.id, username: user.username, email, avatarUrl: avatarUrl || user.avatar_url || null };
   }
 
   // 3. Create new Google-backed user
@@ -377,14 +397,14 @@ async function findOrCreateGoogleUser(env, { sub, email }) {
 
   await env.DB.batch([
     env.DB.prepare(
-      'INSERT INTO users (id, username, password_hash, password_salt, google_sub, email, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).bind(userId, candidateUsername, '', '', sub, email, nowIso),
+      'INSERT INTO users (id, username, password_hash, password_salt, google_sub, email, avatar_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    ).bind(userId, candidateUsername, '', '', sub, email, avatarUrl || null, nowIso),
     env.DB.prepare(
       'INSERT INTO study_state (user_id, cards_json, mock_json, theme, updated_at) VALUES (?, ?, ?, ?, ?)'
     ).bind(userId, '{}', '{}', 'system', nowIso)
   ]);
 
-  return { id: userId, username: candidateUsername, email };
+  return { id: userId, username: candidateUsername, email, avatarUrl: avatarUrl || null };
 }
 
 /**
@@ -533,6 +553,8 @@ async function handleApi(request, env, url) {
     }
 
     const returnOrigin = resolveSafeReturnOrigin(url.searchParams.get('return_to'));
+    const rawPollId = String(url.searchParams.get('poll_id') || '').trim();
+    const pollId = /^[A-Za-z0-9_-]{24,128}$/.test(rawPollId) ? rawPollId : '';
     const state = randomBase64Url(24);
     const nonce = randomBase64Url(16);
     const codeVerifier = randomBase64Url(32);
@@ -540,7 +562,7 @@ async function handleApi(request, env, url) {
     const redirectUri = `${WORKER_ORIGIN}/api/auth/google/callback`;
 
     const cookiePayload = base64UrlEncode(
-      new TextEncoder().encode(JSON.stringify({ state, nonce, codeVerifier, returnOrigin }))
+      new TextEncoder().encode(JSON.stringify({ state, nonce, codeVerifier, returnOrigin, pollId }))
     );
 
     const googleAuthUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
@@ -565,11 +587,30 @@ async function handleApi(request, env, url) {
     });
   }
 
-  // GET /api/auth/google/callback — verify state, exchange PKCE code, verify Google JWT, issue 60s handoff
+  // GET /api/auth/google/callback — verify state, exchange PKCE code, verify Google JWT, issue handoff
   if (url.pathname === '/api/auth/google/callback' && request.method === 'GET') {
     const clearCookie = `${OAUTH_COOKIE_NAME}=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=0`;
-    const redirectWithError = (origin, msg) =>
-      new Response(null, {
+    const escapeHtml = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const pwaResultPage = (ok, title, subtitle) => {
+      const scriptNonce = randomBase64Url(16);
+      const badgeColor = ok ? '#15803D' : '#B91C1C';
+      const badgeBg = ok ? '#ECFDF5' : '#FEF2F2';
+      const sym = ok ? '&#10003;' : '&#10005;';
+      const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>${escapeHtml(title)}</title><style>body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;background:#F7F4EE;color:#171513}@media(prefers-color-scheme:dark){body{background:#121110;color:#F3EFE8}.card{background:#1D1B19;border-color:#2E2B28}}.card{max-width:360px;width:100%;text-align:center;background:#FFFEFB;border:1px solid #DFD9CE;border-radius:20px;padding:28px 24px;box-shadow:0 12px 32px rgba(0,0,0,.08)}.badge{width:54px;height:54px;margin:0 auto 14px;border-radius:999px;display:grid;place-items:center;font-size:26px;font-weight:700;background:${badgeBg};color:${badgeColor}}h1{margin:0 0 8px;font-size:20px;line-height:1.25}p{margin:0;font-size:15px;line-height:1.5;opacity:.82}</style></head><body><div class="card"><div class="badge">${sym}</div><h1>${escapeHtml(title)}</h1><p>${escapeHtml(subtitle)}</p></div><script nonce="${scriptNonce}">try{window.close()}catch(e){}</script></body></html>`;
+      return new Response(html, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'Set-Cookie': clearCookie,
+          'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${scriptNonce}'; frame-ancestors 'none'`,
+          ...SECURITY_HEADERS
+        }
+      });
+    };
+    const redirectWithError = (origin, msg, pollId = '') => {
+      if (pollId) return pwaResultPage(false, 'Sign-in not completed', `${msg} Tap Done or X above to return to ELEC0137.`);
+      return new Response(null, {
         status: 302,
         headers: {
           Location: `${origin}/?auth_error=${encodeURIComponent(msg)}#home`,
@@ -578,6 +619,7 @@ async function handleApi(request, env, url) {
           ...SECURITY_HEADERS
         }
       });
+    };
 
     const cookies = parseCookies(request);
     const rawCookie = cookies.get(OAUTH_COOKIE_NAME);
@@ -593,19 +635,20 @@ async function handleApi(request, env, url) {
     }
 
     const returnOrigin = resolveSafeReturnOrigin(oauthCtx.returnOrigin);
+    const pollId = typeof oauthCtx.pollId === 'string' && /^[A-Za-z0-9_-]{24,128}$/.test(oauthCtx.pollId) ? oauthCtx.pollId : '';
     const oauthErr = url.searchParams.get('error');
     if (oauthErr) {
-      return redirectWithError(returnOrigin, 'Google sign-in was cancelled.');
+      return redirectWithError(returnOrigin, 'Google sign-in was cancelled.', pollId);
     }
 
     const returnedState = url.searchParams.get('state') || '';
     const authCode = url.searchParams.get('code') || '';
     if (!authCode || !timingSafeStringEqual(returnedState, oauthCtx.state || '')) {
-      return redirectWithError(returnOrigin, 'Security check failed (state mismatch). Please try again.');
+      return redirectWithError(returnOrigin, 'Security check failed (state mismatch). Please try again.', pollId);
     }
 
     if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
-      return redirectWithError(returnOrigin, 'Google sign-in is not configured.');
+      return redirectWithError(returnOrigin, 'Google sign-in is not configured.', pollId);
     }
 
     try {
@@ -622,16 +665,35 @@ async function handleApi(request, env, url) {
         })
       });
       if (!tokenRes.ok) {
-        return redirectWithError(returnOrigin, 'Could not verify Google sign-in. Please retry.');
+        return redirectWithError(returnOrigin, 'Could not verify Google sign-in. Please retry.', pollId);
       }
       const tokenData = await tokenRes.json();
       const profile = await verifyGoogleIdToken(tokenData.id_token, env.GOOGLE_CLIENT_ID, oauthCtx.nonce);
       const user = await findOrCreateGoogleUser(env, profile);
 
-      // Issue a 60-second single-use handoff code so the real session token never enters URLs
+      const nowIso = new Date().toISOString();
+
+      // Standalone iOS PWA flow: bind single-use handoff to pollId and show clean "Tap Done" card
+      if (pollId) {
+        const pollHash = await sha256Hex(`poll:${pollId}`);
+        const expIso = new Date(Date.now() + 120_000).toISOString();
+        await env.DB.batch([
+          env.DB.prepare('DELETE FROM oauth_handoffs WHERE expires_at <= ?').bind(nowIso),
+          env.DB.prepare(
+            `INSERT INTO oauth_handoffs (code_hash, user_id, expires_at) VALUES (?, ?, ?)
+             ON CONFLICT(code_hash) DO UPDATE SET user_id = excluded.user_id, expires_at = excluded.expires_at`
+          ).bind(pollHash, user.id, expIso)
+        ]);
+        return pwaResultPage(
+          true,
+          `Signed in as ${user.username}`,
+          'Your ELEC0137 app is now synced. Tap Done or X in the top corner to return.'
+        );
+      }
+
+      // Standard browser tab flow: 60-second single-use handoff code in query param
       const rawHandoff = randomBase64Url(32);
       const handoffHash = await sha256Hex(rawHandoff);
-      const nowIso = new Date().toISOString();
       const expIso = new Date(Date.now() + HANDOFF_TTL_MS).toISOString();
 
       await env.DB.batch([
@@ -650,8 +712,52 @@ async function handleApi(request, env, url) {
         }
       });
     } catch {
-      return redirectWithError(returnOrigin, 'Google verification failed. Please try again.');
+      return redirectWithError(returnOrigin, 'Google verification failed. Please try again.', pollId);
     }
+  }
+
+  // POST /api/auth/google/poll — standalone PWA polls for completed OAuth sheet sign-in
+  if (url.pathname === '/api/auth/google/poll' && request.method === 'POST') {
+    const rl = await checkRateLimit(request, env, 'google_poll', 150, 900);
+    if (!rl.ok) {
+      return jsonResponse(request, 429, { ok: false, error: 'Too many requests.' }, { 'Retry-After': String(rl.retryAfter) });
+    }
+    const parsed = await readJsonBody(request);
+    if (!parsed.ok) return jsonResponse(request, 400, { ok: false, error: parsed.error });
+    const rawPollId = String(parsed.data.pollId || '').trim();
+    if (!/^[A-Za-z0-9_-]{24,128}$/.test(rawPollId)) {
+      return jsonResponse(request, 400, { ok: false, error: 'Invalid poll ID.' });
+    }
+
+    const pollHash = await sha256Hex(`poll:${rawPollId}`);
+    const handoff = await env.DB.prepare(
+      'DELETE FROM oauth_handoffs WHERE code_hash = ? RETURNING user_id, expires_at'
+    )
+      .bind(pollHash)
+      .first();
+
+    if (!handoff) {
+      return jsonResponse(request, 200, { ok: true, pending: true });
+    }
+    if (Date.parse(handoff.expires_at) <= Date.now()) {
+      return jsonResponse(request, 401, { ok: false, error: 'Sign-in session expired. Please try again.' });
+    }
+
+    const user = await env.DB.prepare('SELECT id, username, email, avatar_url FROM users WHERE id = ?')
+      .bind(handoff.user_id)
+      .first();
+    if (!user) {
+      return jsonResponse(request, 401, { ok: false, error: 'Account not found.' });
+    }
+
+    const session = await createSession(env, user.id);
+    return jsonResponse(request, 200, {
+      ok: true,
+      pending: false,
+      user: { id: user.id, username: user.username, email: user.email || null, avatarUrl: user.avatar_url || null },
+      token: session.token,
+      expiresAt: session.expiresAt
+    });
   }
 
   // POST /api/auth/google/exchange — trade 60s single-use handoff code for session token
@@ -679,7 +785,7 @@ async function handleApi(request, env, url) {
       return jsonResponse(request, 401, { ok: false, error: 'Sign-in code expired. Please sign in again.' });
     }
 
-    const user = await env.DB.prepare('SELECT id, username, email FROM users WHERE id = ?')
+    const user = await env.DB.prepare('SELECT id, username, email, avatar_url FROM users WHERE id = ?')
       .bind(handoff.user_id)
       .first();
     if (!user) {
@@ -689,7 +795,7 @@ async function handleApi(request, env, url) {
     const session = await createSession(env, user.id);
     return jsonResponse(request, 200, {
       ok: true,
-      user: { id: user.id, username: user.username, email: user.email || null },
+      user: { id: user.id, username: user.username, email: user.email || null, avatarUrl: user.avatar_url || null },
       token: session.token,
       expiresAt: session.expiresAt
     });
@@ -790,7 +896,7 @@ async function handleApi(request, env, url) {
     if (!auth) return jsonResponse(request, 401, { ok: false, error: 'Not signed in.' });
     return jsonResponse(request, 200, {
       ok: true,
-      user: { id: auth.userId, username: auth.username, email: auth.email }
+      user: { id: auth.userId, username: auth.username, email: auth.email, avatarUrl: auth.avatarUrl }
     });
   }
 
@@ -808,6 +914,7 @@ async function handleApi(request, env, url) {
     return jsonResponse(request, 200, {
       ok: true,
       username: auth.username,
+      avatarUrl: auth.avatarUrl,
       cards: row ? JSON.parse(row.cards_json || '{}') : {},
       mock: row ? JSON.parse(row.mock_json || '{}') : {},
       theme: row?.theme || 'system',
@@ -857,6 +964,7 @@ async function handleApi(request, env, url) {
     return jsonResponse(request, 200, {
       ok: true,
       username: auth.username,
+      avatarUrl: auth.avatarUrl,
       cards: mergedCards,
       mock: mergedMock,
       theme,

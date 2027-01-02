@@ -199,6 +199,7 @@ export async function syncWithCloud({ getLocalState, applyMergedState, quiet = t
     saveAuthSession({
       ...session,
       username: res.data.username || session.username,
+      avatarUrl: res.data.avatarUrl !== undefined ? res.data.avatarUrl : (session.avatarUrl || null),
       lastSyncUtc: res.data.updatedAt || new Date().toISOString()
     });
 
@@ -223,10 +224,32 @@ export async function fetchAuthProviders() {
   return { google: Boolean(res.ok && res.data?.google) };
 }
 
-export function startGoogleLogin() {
+export function isStandalonePwa() {
+  if (typeof window === 'undefined') return false;
+  return Boolean(
+    window.navigator?.standalone === true ||
+    (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches)
+  );
+}
+
+function generatePollId() {
+  const buf = new Uint8Array(24);
+  crypto.getRandomValues(buf);
+  let bin = '';
+  for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+export function startGoogleLogin(pollId = '') {
   if (typeof window === 'undefined') return;
   const returnTo = encodeURIComponent(window.location.origin);
-  window.location.assign(`${REMOTE_API_ORIGIN}/api/auth/google/start?return_to=${returnTo}`);
+  const pollParam = pollId ? `&poll_id=${encodeURIComponent(pollId)}` : '';
+  const url = `${REMOTE_API_ORIGIN}/api/auth/google/start?return_to=${returnTo}${pollParam}`;
+  if (pollId) {
+    window.open(url, '_blank', 'noopener');
+  } else {
+    window.location.assign(url);
+  }
 }
 
 /**
@@ -265,6 +288,7 @@ export async function completeGoogleLoginIfPresent({ getLocalState, applyMergedS
     token: res.data.token,
     username: res.data.user.username,
     email: res.data.user.email || null,
+    avatarUrl: res.data.user.avatarUrl || null,
     lastSyncUtc: null
   });
   await syncWithCloud({ getLocalState, applyMergedState, quiet: true });
@@ -289,8 +313,11 @@ export function openSyncModal({ getLocalState, applyMergedState } = {}) {
 
   let mode = 'login'; // 'login' | 'register'
   let busy = false;
+  let waitingForGoogle = false;
   let errorMsg = '';
   let googleEnabled = null;
+  let pollTimer = null;
+  let pollStopped = false;
 
   const backdrop = el('div', {
     class: 'sync-modal-backdrop',
@@ -304,7 +331,60 @@ export function openSyncModal({ getLocalState, applyMergedState } = {}) {
   const dialog = el('div', { class: 'sync-modal-card' });
   backdrop.appendChild(dialog);
 
+  const stopPolling = () => {
+    pollStopped = true;
+    if (pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+    document.removeEventListener('visibilitychange', onReturnFocus);
+    window.removeEventListener('focus', onReturnFocus);
+  };
+
+  let activePollId = '';
+  const pollOnce = async () => {
+    if (pollStopped || !activePollId) return;
+    const res = await apiFetch('/api/auth/google/poll', {
+      method: 'POST',
+      body: { pollId: activePollId }
+    });
+    if (pollStopped) return;
+    if (res.ok && res.data && res.data.pending === false && res.data.token) {
+      stopPolling();
+      saveAuthSession({
+        token: res.data.token,
+        username: res.data.user.username,
+        email: res.data.user.email || null,
+        avatarUrl: res.data.user.avatarUrl || null,
+        lastSyncUtc: null
+      });
+      await syncWithCloud({ getLocalState, applyMergedState, quiet: true });
+      busy = false;
+      waitingForGoogle = false;
+      showToast(`Signed in with Google & synced as ${res.data.user.username}.`);
+      close();
+      return;
+    }
+    if (!res.ok && res.status === 401) {
+      stopPolling();
+      busy = false;
+      waitingForGoogle = false;
+      errorMsg = res.data?.error || 'Google sign-in expired. Please try again.';
+      render();
+      return;
+    }
+    pollTimer = setTimeout(pollOnce, 1200);
+  };
+
+  const onReturnFocus = () => {
+    if (!pollStopped && activePollId && (document.visibilityState === 'visible' || document.hasFocus())) {
+      if (pollTimer) clearTimeout(pollTimer);
+      pollOnce();
+    }
+  };
+
   const close = () => {
+    stopPolling();
     backdrop.remove();
     if (authModalBackdrop === backdrop) authModalBackdrop = null;
     window.removeEventListener('keydown', onEsc);
@@ -320,11 +400,24 @@ export function openSyncModal({ getLocalState, applyMergedState } = {}) {
   const render = () => {
     clearNode(dialog);
     const session = getAuthSession();
+    const validAvatar =
+      typeof session?.avatarUrl === 'string' &&
+      session.avatarUrl.startsWith('https://lh3.googleusercontent.com/');
 
     const header = el('div', { class: 'sync-modal-head' }, [
-      el('div', {}, [
-        el('p', { class: 'week-kicker', text: 'Cloudflare D1 Sync' }),
-        el('h2', { class: 'sync-modal-title', text: session ? `Signed in as ${session.username}` : 'Sync across devices' })
+      el('div', { class: session && validAvatar ? 'sync-modal-user-row' : '' }, [
+        session && validAvatar
+          ? el('img', {
+              class: 'sync-modal-avatar',
+              src: session.avatarUrl,
+              alt: '',
+              referrerpolicy: 'no-referrer'
+            })
+          : null,
+        el('div', {}, [
+          el('p', { class: 'week-kicker', text: 'Cloudflare D1 Sync' }),
+          el('h2', { class: 'sync-modal-title', text: session ? `Signed in as ${session.username}` : 'Sync across devices' })
+        ])
       ]),
       el('button', {
         type: 'button',
@@ -385,7 +478,9 @@ export function openSyncModal({ getLocalState, applyMergedState } = {}) {
     dialog.appendChild(
       el('p', {
         class: 'prose-block sync-modal-copy',
-        text: 'Sign in on your iPhone and iPad to keep flashcards and Mock Lab progress in sync. Everything still works offline.'
+        text: waitingForGoogle
+          ? 'Finish signing in with Google in the sheet above, then tap Done or X to return — your app will sync automatically.'
+          : 'Sign in on your iPhone and iPad to keep flashcards and Mock Lab progress in sync. Everything still works offline.'
       })
     );
 
@@ -399,11 +494,23 @@ export function openSyncModal({ getLocalState, applyMergedState } = {}) {
             disabled: busy,
             onClick: () => {
               busy = true;
-              render();
-              startGoogleLogin();
+              errorMsg = '';
+              if (isStandalonePwa()) {
+                waitingForGoogle = true;
+                activePollId = generatePollId();
+                pollStopped = false;
+                render();
+                startGoogleLogin(activePollId);
+                document.addEventListener('visibilitychange', onReturnFocus);
+                window.addEventListener('focus', onReturnFocus);
+                pollTimer = setTimeout(pollOnce, 1200);
+              } else {
+                render();
+                startGoogleLogin();
+              }
             }
           },
-          [buildGoogleIcon(), el('span', { text: 'Continue with Google' })]
+          [buildGoogleIcon(), el('span', { text: waitingForGoogle ? 'Waiting for Google sign-in…' : 'Continue with Google' })]
         )
       );
       dialog.appendChild(
