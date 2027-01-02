@@ -33,6 +33,7 @@ let reviewSessionFilter = null;
 let reviewSessionQueue = [];
 let reviewSessionTotal = 0;
 let reviewSessionStreak = 0;
+let reviewUndoStack = [];
 let pendingCardEnterAnim = false;
 let isGradingTransition = false;
 let lastBannerRenderKey = null;
@@ -878,35 +879,131 @@ function renderReviewDeck(focusTarget = null) {
     reviewSessionTotal = reviewSessionQueue.length;
   }
 
+  // Three-dots review actions menu (Undo last grade + Restart filter)
+  const buildReviewMenu = () => {
+    const lastEntry = reviewUndoStack[reviewUndoStack.length - 1] || null;
+    const gradeLabel = lastEntry
+      ? (lastEntry.grade === 'again' ? 'Again' : lastEntry.grade === 'good' ? 'Good' : 'Easy')
+      : '';
+    const dotsSvg = svgEl('svg', {
+      width: 18,
+      height: 18,
+      viewBox: '0 0 24 24',
+      fill: 'currentColor',
+      'aria-hidden': 'true'
+    });
+    dotsSvg.appendChild(svgEl('circle', { cx: 5, cy: 12, r: 2 }));
+    dotsSvg.appendChild(svgEl('circle', { cx: 12, cy: 12, r: 2 }));
+    dotsSvg.appendChild(svgEl('circle', { cx: 19, cy: 12, r: 2 }));
+
+    const menuPop = el('div', { class: 'review-menu-pop', role: 'menu', hidden: true });
+    const moreBtn = el('button', {
+      type: 'button',
+      id: 'btn-review-more',
+      class: 'review-more-btn',
+      'aria-label': 'Review options',
+      'aria-haspopup': 'menu',
+      'aria-expanded': 'false',
+      title: 'Review options (Undo)'
+    }, [dotsSvg]);
+
+    const closeMenu = () => {
+      menuPop.hidden = true;
+      moreBtn.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('click', onDocClick);
+      window.removeEventListener('keydown', onEsc);
+    };
+    const onDocClick = (ev) => {
+      if (!menuWrap.contains(ev.target)) closeMenu();
+    };
+    const onEsc = (ev) => {
+      if (ev.key === 'Escape') {
+        closeMenu();
+        moreBtn.focus();
+      }
+    };
+
+    moreBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const willOpen = menuPop.hidden;
+      if (willOpen) {
+        menuPop.hidden = false;
+        moreBtn.setAttribute('aria-expanded', 'true');
+        document.addEventListener('click', onDocClick);
+        window.addEventListener('keydown', onEsc);
+      } else {
+        closeMenu();
+      }
+    });
+
+    menuPop.appendChild(
+      el('button', {
+        type: 'button',
+        role: 'menuitem',
+        class: 'review-menu-item',
+        disabled: !lastEntry,
+        text: lastEntry ? `Undo last grade (${gradeLabel})` : 'Nothing to undo',
+        onClick: () => {
+          closeMenu();
+          undoLastGrade();
+        }
+      })
+    );
+    menuPop.appendChild(
+      el('button', {
+        type: 'button',
+        role: 'menuitem',
+        class: 'review-menu-item',
+        text: 'Restart this filter',
+        onClick: () => {
+          closeMenu();
+          pendingCardEnterAnim = true;
+          ensureSessionQueue(reviewFilter, true);
+          renderReviewDeck('next');
+        }
+      })
+    );
+
+    const menuWrap = el('div', { class: 'review-menu-wrap' }, [moreBtn, menuPop]);
+    return menuWrap;
+  };
+
   // Determinate session progress bar (GPU-composited scaleX)
-  if (reviewSessionTotal > 0) {
-    const completed = Math.max(0, reviewSessionTotal - reviewSessionQueue.length);
-    const ratio = Math.min(1, completed / reviewSessionTotal);
-    const fill = el('div', { class: 'review-progress-fill' });
-    fill.style.transform = `scaleX(${ratio.toFixed(4)})`;
-    shell.appendChild(
-      el('div', { class: 'review-progress-wrap' }, [
-        el('div', { class: 'review-progress-meta' }, [
-          el('span', {}, [el('strong', { text: String(completed) }), ` of ${reviewSessionTotal} done`]),
+  const completed = Math.max(0, reviewSessionTotal - reviewSessionQueue.length);
+  const ratio = reviewSessionTotal > 0 ? Math.min(1, completed / reviewSessionTotal) : 1;
+  const fill = el('div', { class: 'review-progress-fill' });
+  fill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+  shell.appendChild(
+    el('div', { class: 'review-progress-wrap' }, [
+      el('div', { class: 'review-progress-meta' }, [
+        reviewSessionTotal > 0
+          ? el('span', {}, [el('strong', { text: String(completed) }), ` of ${reviewSessionTotal} done`])
+          : el('span', { text: '0 cards' }),
+        el('div', { class: 'review-progress-right' }, [
           reviewSessionStreak >= 2
             ? el('span', { class: 'review-streak-pill', text: `${reviewSessionStreak} streak` })
-            : el('span', {}, [el('strong', { text: String(reviewSessionQueue.length) }), ' remaining'])
-        ]),
-        el(
-          'div',
-          {
-            class: 'review-progress-track',
-            role: 'progressbar',
-            'aria-label': 'Session progress',
-            'aria-valuemin': '0',
-            'aria-valuemax': String(reviewSessionTotal),
-            'aria-valuenow': String(completed)
-          },
-          [fill]
-        )
-      ])
-    );
-  }
+            : reviewSessionTotal > 0
+              ? el('span', {}, [el('strong', { text: String(reviewSessionQueue.length) }), ' remaining'])
+              : null,
+          buildReviewMenu()
+        ])
+      ]),
+      reviewSessionTotal > 0
+        ? el(
+            'div',
+            {
+              class: 'review-progress-track',
+              role: 'progressbar',
+              'aria-label': 'Session progress',
+              'aria-valuemin': '0',
+              'aria-valuemax': String(reviewSessionTotal),
+              'aria-valuenow': String(completed)
+            },
+            [fill]
+          )
+        : null
+    ])
+  );
 
   if (reviewSessionQueue.length === 0) {
     currentReviewCardId = null;
@@ -1240,6 +1337,22 @@ function renderReviewDeck(focusTarget = null) {
   }
 }
 
+function undoLastGrade() {
+  const entry = reviewUndoStack.pop();
+  if (!entry) return;
+  const restoredCards = { ...appState.cards };
+  if (entry.prevRec) restoredCards[entry.cardId] = entry.prevRec;
+  else delete restoredCards[entry.cardId];
+  reviewFilter = entry.prevFilter;
+  reviewSessionFilter = entry.prevFilter;
+  reviewSessionQueue = entry.prevQueue;
+  reviewSessionStreak = entry.prevStreak;
+  reviewReveal = false;
+  pendingCardEnterAnim = true;
+  persist({ ...appState, cards: restoredCards });
+  renderReviewDeck('next');
+}
+
 function handleGrade(cardId, grade) {
   if (isGradingTransition) return;
   const prevRec = appState.cards[cardId] ? { ...appState.cards[cardId] } : null;
@@ -1249,6 +1362,9 @@ function handleGrade(cardId, grade) {
 
   const commitGrade = () => {
     isGradingTransition = false;
+    reviewUndoStack.push({ cardId, grade, prevRec, prevQueue, prevFilter, prevStreak });
+    if (reviewUndoStack.length > 15) reviewUndoStack.shift();
+
     const next = gradeCard(appState, cardId, grade);
     reviewSessionQueue = advanceReviewSessionQueue(reviewSessionQueue, cardId, grade);
     reviewSessionStreak = grade === 'again' ? 0 : reviewSessionStreak + 1;
@@ -1257,25 +1373,6 @@ function handleGrade(cardId, grade) {
     reviewVariantSeed = Math.floor(Math.random() * 9000) + 1000;
     persist(next);
     renderReviewDeck('next');
-
-    const gradeText = grade === 'again' ? 'Again (moved to back)' : grade === 'good' ? 'Good (+2 days)' : 'Easy (+5 days)';
-    showToast(`Graded ${gradeText}.`, {
-      durationMs: 6000,
-      actionLabel: 'Undo',
-      onAction: () => {
-        const restoredCards = { ...appState.cards };
-        if (prevRec) restoredCards[cardId] = prevRec;
-        else delete restoredCards[cardId];
-        reviewFilter = prevFilter;
-        reviewSessionFilter = prevFilter;
-        reviewSessionQueue = prevQueue;
-        reviewSessionStreak = prevStreak;
-        reviewReveal = false;
-        pendingCardEnterAnim = true;
-        persist({ ...appState, cards: restoredCards });
-        renderReviewDeck('next');
-      }
-    });
   };
 
   const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
@@ -1420,10 +1517,19 @@ function route() {
 function registerKeyboardShortcuts() {
   window.addEventListener('keydown', (e) => {
     if (isCardTutorOpen()) return;
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
     const target = e.target;
     if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) return;
     const parsed = parseHash();
+
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z') {
+      if (parsed.view === 'review' && reviewUndoStack.length > 0) {
+        e.preventDefault();
+        undoLastGrade();
+      }
+      return;
+    }
+
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
 
     if (parsed.view === 'review' && currentReviewCardId) {
       const isNeutralTarget = !target || target === document.body || target.id === 'main-content';

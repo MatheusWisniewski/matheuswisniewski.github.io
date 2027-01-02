@@ -1707,6 +1707,101 @@ kbd,
   color: var(--ink);
 }
 
+.review-progress-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.review-menu-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.review-more-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .review-more-btn:hover {
+    background: var(--surface-alt);
+    color: var(--ink);
+  }
+}
+
+.review-more-btn[aria-expanded="true"] {
+  background: var(--surface-alt);
+  border-color: var(--border);
+  color: var(--ink);
+}
+
+.review-menu-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 80;
+  min-width: 210px;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.review-menu-pop[hidden] {
+  display: none !important;
+}
+
+.review-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+
+.review-menu-item:disabled {
+  color: var(--ink-subtle);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .review-menu-item:hover:not(:disabled) {
+    background: var(--surface-alt);
+  }
+}
+
+.review-menu-item:active:not(:disabled) {
+  background: var(--surface-sunk);
+}
+
 .review-streak-pill {
   color: var(--accent-text);
   background: var(--accent-soft);
