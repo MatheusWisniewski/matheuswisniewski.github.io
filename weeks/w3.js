@@ -499,6 +499,8 @@ export const week3 = {
     },
     {
       id: 'w3.draw.opt-arb.01',
+      image: './images/cards/w3-optical-switch.webp',
+      imageAlt: 'Optical switching network architecture with electrical input/output FIFO buffers, E-O and O-E transceivers, bufferless optical fabric, and central electrical arbiter.',
       weekId: 'w3',
       type: 'blank-page',
       tag: 'Blank-Page Draw: Q8',

@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'elec0137-v27';
+const CACHE_VERSION = 'elec0137-v28';
 const NAV_TIMEOUT_MS = 2500;
 
 const PRECACHE_ASSETS = [
@@ -10,6 +10,17 @@ const PRECACHE_ASSETS = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-512-maskable.png',
+  './images/cards/w1-ib-packet.webp',
+  './images/cards/w2-clos-3stage.webp',
+  './images/cards/w2-mesh-torus.webp',
+  './images/cards/w2-hypercube-3d.webp',
+  './images/cards/w3-optical-switch.webp',
+  './images/cards/w4-ptp-ladder.webp',
+  './images/cards/w4-ptp-3tier.webp',
+  './images/cards/w5-x86-rings.webp',
+  './images/cards/w5-hypervisors.webp',
+  './images/cards/w6-vm-ctr-uni.webp',
+  './images/cards/w7-lru-cache.webp',
   './js/theme-init.js',
   './js/app.js',
   './js/storage.js',

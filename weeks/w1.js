@@ -939,6 +939,8 @@ export const week1 = {
     /* --- Blank-Page Draw Recall Cards (1 focused diagram each) --- */
     {
       id: 'w1.draw.ib-packet.01',
+      image: './images/cards/w1-ib-packet.webp',
+      imageAlt: 'InfiniBand data packet structure showing LRH (8 B), optional GRH (40 B), BTH (12 B), Payload (up to 4096 B), ICRC (4 B), and VCRC (2 B).',
       weekId: 'w1',
       type: 'blank-page',
       tag: 'Blank-Page Draw: Q1',

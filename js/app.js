@@ -1038,6 +1038,52 @@ function renderReviewDeck(focusTarget = null) {
     [tutorIcon, el('span', { text: 'Ask Tutor' })]
   );
 
+  const preloadedUrls = renderReviewDeck._preloaded || (renderReviewDeck._preloaded = new Set());
+  const preloadImage = (url) => {
+    if (!url || preloadedUrls.has(url) || typeof Image === 'undefined') return;
+    preloadedUrls.add(url);
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = url;
+  };
+  preloadImage(card.image);
+  if (reviewSessionQueue[1]) {
+    preloadImage(allById.get(reviewSessionQueue[1])?.image);
+  }
+
+  const openImageLightbox = (src, alt) => {
+    const backdrop = el('div', {
+      class: 'img-lightbox-backdrop',
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-label': alt || 'Concept diagram zoom'
+    });
+    const close = () => {
+      backdrop.remove();
+      window.removeEventListener('keydown', onEsc);
+    };
+    const onEsc = (ev) => {
+      if (ev.key === 'Escape') close();
+    };
+    backdrop.addEventListener('click', close);
+    window.addEventListener('keydown', onEsc);
+    backdrop.appendChild(
+      el('div', { class: 'img-lightbox-inner' }, [
+        el('img', { src, alt: alt || '', class: 'img-lightbox-img' }),
+        el('button', {
+          type: 'button',
+          class: 'btn img-lightbox-close',
+          text: 'Close',
+          onClick: (ev) => {
+            ev.stopPropagation();
+            close();
+          }
+        })
+      ])
+    );
+    document.body.appendChild(backdrop);
+  };
+
   const liveStatus = el('div', { class: 'sr-only', 'aria-live': 'polite' });
   if (reviewReveal) {
     liveStatus.textContent = 'Answer and marking rubric revealed.';
@@ -1046,6 +1092,34 @@ function renderReviewDeck(focusTarget = null) {
       id: 'review-answer-block',
       tabindex: '-1'
     });
+    if (card.image) {
+      const figBtn = el(
+        'button',
+        {
+          type: 'button',
+          class: 'card-answer-figure',
+          'aria-label': `Zoom diagram: ${card.imageAlt || card.tag}`,
+          title: 'Tap to zoom diagram',
+          onClick: (e) => {
+            e.stopPropagation();
+            openImageLightbox(card.image, card.imageAlt);
+          }
+        },
+        [
+          el('img', {
+            src: card.image,
+            alt: card.imageAlt || '',
+            class: 'card-answer-img',
+            width: '960',
+            height: '540',
+            decoding: 'async',
+            loading: 'eager'
+          }),
+          el('span', { class: 'card-answer-zoom-hint', 'aria-hidden': 'true', text: 'Tap to zoom' })
+        ]
+      );
+      answerArea.appendChild(figBtn);
+    }
     if (card.type === 'blank-page') {
       if (card.buildSvg) {
         answerArea.appendChild(el('div', { class: 'svg-stage' }, [card.buildSvg()]));

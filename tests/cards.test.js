@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { WEEKS, getAllCards } from '../weeks/index.js';
 
 test('All flashcards across W1-W7 have unique IDs, valid structure, and atomic prompt length', () => {
@@ -37,5 +39,16 @@ test('All flashcards across W1-W7 have unique IDs, valid structure, and atomic p
         assert.ok(Array.isArray(c.rows) && c.rows.length >= 2, `compare ${c.id} missing rows`);
       }
     }
+  }
+});
+
+test('All flashcard answer images exist on disk as WebP files with descriptive alt text', () => {
+  const withImages = getAllCards().filter((c) => c.image);
+  assert.ok(withImages.length >= 10, `expected >= 10 visual flashcards, got ${withImages.length}`);
+  for (const c of withImages) {
+    assert.ok(c.image.endsWith('.webp'), `card ${c.id} image should be WebP: ${c.image}`);
+    assert.ok(c.imageAlt && c.imageAlt.length >= 15, `card ${c.id} missing descriptive imageAlt`);
+    const absPath = path.resolve(c.image.replace(/^\.\//, ''));
+    assert.ok(fs.existsSync(absPath), `missing image file for ${c.id}: ${absPath}`);
   }
 });

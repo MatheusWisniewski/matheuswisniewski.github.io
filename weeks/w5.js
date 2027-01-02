@@ -280,6 +280,8 @@ export const week5 = {
     },
     {
       id: 'w5.draw.rings.01',
+      image: './images/cards/w5-x86-rings.webp',
+      imageAlt: 'Four concentric x86 protection rings showing Ring 0 VMM/Hypervisor, Ring 1 Guest OS, Ring 2 Drivers/Unused, and Ring 3 User Apps with Trap-and-Emulate arrow.',
       weekId: 'w5',
       type: 'blank-page',
       tag: 'Blank-Page Draw: Slides 24–25',
@@ -292,6 +294,8 @@ export const week5 = {
     },
     {
       id: 'w5.draw.hypervisor-stacks.01',
+      image: './images/cards/w5-hypervisors.webp',
+      imageAlt: 'Side-by-side architecture stacks comparing Type 1 Bare-Metal Hypervisor and Type 2 Hosted Hypervisor.',
       weekId: 'w5',
       type: 'blank-page',
       tag: 'Blank-Page Draw: Slides 29–31',

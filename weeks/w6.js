@@ -222,6 +222,8 @@ export const week6 = {
   cards: [
     {
       id: 'w6.cmp.vm-ctr-uni.01',
+      image: './images/cards/w6-vm-ctr-uni.webp',
+      imageAlt: 'Side-by-side comparison of Standard VMs, Linux Containers, and Unikernels stacks with boot times and footprints.',
       weekId: 'w6',
       type: 'compare',
       tag: 'Compare: Slides 34–43',

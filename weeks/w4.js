@@ -603,6 +603,8 @@ export const week4 = {
     },
     {
       id: 'w4.draw.ptp-3tier.01',
+      image: './images/cards/w4-ptp-3tier.webp',
+      imageAlt: '3-tier Cloud Data Centre synchronized with PTP: Grandmaster Clock (GM), Core Boundary Clocks (BC), ToR Transparent Clocks (TC), and Server Ordinary Clocks (OC).',
       weekId: 'w4',
       type: 'blank-page',
       tag: 'Blank-Page Draw: W4 Q3',
@@ -623,6 +625,8 @@ export const week4 = {
     },
     {
       id: 'w4.draw.twoway-sync.01',
+      image: './images/cards/w4-ptp-ladder.webp',
+      imageAlt: 'PTP IEEE 1588 two-way timestamping ladder diagram showing Sync, Follow_Up, Delay_Req, Delay_Resp, timestamps t1 to t4, and delay/offset formulas.',
       weekId: 'w4',
       type: 'blank-page',
       tag: 'Blank-Page Draw: W4 Q1',

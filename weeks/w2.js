@@ -1135,6 +1135,8 @@ export const week2 = {
   cards: [
     {
       id: 'w2.draw.clos3stage.01',
+      image: './images/cards/w2-clos-3stage.webp',
+      imageAlt: '3-stage 1000x1000 Clos cross-connect with 10:1 concentration across Stage 1 (10x 100x10), Stage 2 (10x 10x10), and Stage 3 (10x 10x100).',
       weekId: 'w2',
       type: 'blank-page',
       tag: 'Blank-Page Draw: Q3',
@@ -1259,6 +1261,8 @@ export const week2 = {
     },
     {
       id: 'w2.draw.mesh-vs-4ary2cube.01',
+      image: './images/cards/w2-mesh-torus.webp',
+      imageAlt: 'Side-by-side comparison of a 16-node 2D Mesh (4x4 grid) and a 4-ary 2-Cube (2D Torus) with curved wrap-around links.',
       weekId: 'w2',
       type: 'blank-page',
       tag: 'Blank-Page Draw: Q4',
@@ -1287,6 +1291,8 @@ export const week2 = {
     },
     {
       id: 'w2.draw.hypercube3d.01',
+      image: './images/cards/w2-hypercube-3d.webp',
+      imageAlt: 'Isometric 3D Hypercube with 8 vertices labeled 000 to 111 where every edge flips exactly 1 bit.',
       weekId: 'w2',
       type: 'blank-page',
       tag: 'Blank-Page Draw: Slide 17',

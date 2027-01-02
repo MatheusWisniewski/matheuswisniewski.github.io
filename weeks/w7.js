@@ -389,6 +389,8 @@ export const week7 = {
     },
     {
       id: 'w7.draw.lru-dll.01',
+      image: './images/cards/w7-lru-cache.webp',
+      imageAlt: 'O(1) LRU Cache data structure combining a Hash Map with direct pointers into a Doubly-Linked List from MRU Head to LRU Tail.',
       weekId: 'w7',
       type: 'blank-page',
       tag: 'Blank-Page Draw: Slides 44–45',
