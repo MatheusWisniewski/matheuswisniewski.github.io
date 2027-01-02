@@ -88,10 +88,15 @@ function matchListLine(line) {
   return null;
 }
 
+function isMathBlockOpen(line) {
+  const t = line.trim();
+  return t.startsWith('$$') || t.startsWith('\\[');
+}
+
 function isBlockStart(lines, i) {
   const line = lines[i];
   if (!line || !line.trim()) return true;
-  if (isFenceOpen(line) || isHeading(line) || isHr(line) || isBlockquote(line) || matchListLine(line)) {
+  if (isFenceOpen(line) || isMathBlockOpen(line) || isHeading(line) || isHr(line) || isBlockquote(line) || matchListLine(line)) {
     return true;
   }
   if (line.includes('|') && i + 1 < lines.length && parseTableSeparator(lines[i + 1])) {
@@ -186,6 +191,40 @@ export function parseMarkdownBlocks(src) {
       continue;
     }
 
+    // Display math block: $$...$$ or \[...\] (single-line, multi-line, or unclosed while streaming)
+    const trimmedLine = line.trim();
+    if (trimmedLine.startsWith('$$') || trimmedLine.startsWith('\\[')) {
+      const closeDelim = trimmedLine.startsWith('$$') ? '$$' : '\\]';
+      const rest = trimmedLine.slice(2);
+      const sameLineClose = rest.indexOf(closeDelim);
+      if (sameLineClose !== -1 && rest.slice(sameLineClose + 2).trim() === '') {
+        blocks.push({ type: 'math', tex: rest.slice(0, sameLineClose).trim(), open: false });
+        i += 1;
+        continue;
+      }
+      if (sameLineClose === -1) {
+        const mathLines = [];
+        if (rest.trim()) mathLines.push(rest);
+        let open = true;
+        i += 1;
+        while (i < lines.length) {
+          const cur = lines[i];
+          const closeIdx = cur.indexOf(closeDelim);
+          if (closeIdx !== -1) {
+            const before = cur.slice(0, closeIdx).trim();
+            if (before) mathLines.push(before);
+            open = false;
+            i += 1;
+            break;
+          }
+          mathLines.push(cur);
+          i += 1;
+        }
+        blocks.push({ type: 'math', tex: mathLines.join('\n').trim(), open });
+        continue;
+      }
+    }
+
     // Heading
     const heading = isHeading(line);
     if (heading) {
@@ -252,13 +291,395 @@ export function parseMarkdownBlocks(src) {
   return blocks;
 }
 
+const LATEX_SYMBOLS = {
+  // Operators & relations (note: \cdot maps to × to avoid middle-dot separators)
+  times: '×',
+  cdot: '×',
+  div: '÷',
+  pm: '±',
+  mp: '∓',
+  approx: '≈',
+  neq: '≠',
+  ne: '≠',
+  leq: '≤',
+  le: '≤',
+  geq: '≥',
+  ge: '≥',
+  ll: '≪',
+  gg: '≫',
+  equiv: '≡',
+  sim: '∼',
+  simeq: '≃',
+  propto: '∝',
+  infty: '∞',
+  sum: '∑',
+  prod: '∏',
+  int: '∫',
+  partial: '∂',
+  nabla: '∇',
+  forall: '∀',
+  exists: '∃',
+  in: '∈',
+  notin: '∉',
+  subset: '⊂',
+  subseteq: '⊆',
+  cup: '∪',
+  cap: '∩',
+  land: '∧',
+  lor: '∨',
+  neg: '¬',
+  oplus: '⊕',
+  otimes: '⊗',
+  // Arrows
+  rightarrow: '→',
+  to: '→',
+  leftarrow: '←',
+  leftrightarrow: '↔',
+  Rightarrow: '⇒',
+  Leftarrow: '⇐',
+  Leftrightarrow: '⇔',
+  implies: '⇒',
+  iff: '⇔',
+  // Delimiters & punctuation
+  lfloor: '⌊',
+  rfloor: '⌋',
+  lceil: '⌈',
+  rceil: '⌉',
+  langle: '⟨',
+  rangle: '⟩',
+  ldots: '…',
+  dots: '…',
+  cdots: '…',
+  // Greek lowercase
+  alpha: 'α',
+  beta: 'β',
+  gamma: 'γ',
+  delta: 'δ',
+  epsilon: 'ε',
+  varepsilon: 'ε',
+  zeta: 'ζ',
+  eta: 'η',
+  theta: 'θ',
+  vartheta: 'ϑ',
+  iota: 'ι',
+  kappa: 'κ',
+  lambda: 'λ',
+  mu: 'μ',
+  nu: 'ν',
+  xi: 'ξ',
+  pi: 'π',
+  rho: 'ρ',
+  sigma: 'σ',
+  tau: 'τ',
+  upsilon: 'υ',
+  phi: 'φ',
+  varphi: 'φ',
+  chi: 'χ',
+  psi: 'ψ',
+  omega: 'ω',
+  // Greek uppercase
+  Gamma: 'Γ',
+  Delta: 'Δ',
+  Theta: 'Θ',
+  Lambda: 'Λ',
+  Xi: 'Ξ',
+  Pi: 'Π',
+  Sigma: 'Σ',
+  Phi: 'Φ',
+  Psi: 'Ψ',
+  Omega: 'Ω'
+};
+
+const LATEX_FUNCTIONS = new Set([
+  'log', 'ln', 'exp', 'sin', 'cos', 'tan', 'sec', 'csc', 'cot',
+  'min', 'max', 'sup', 'inf', 'lim', 'mod', 'bmod', 'gcd', 'det', 'arg', 'deg'
+]);
+
+const LATEX_STYLE_CMDS = {
+  text: 'text',
+  textrm: 'text',
+  mathrm: 'text',
+  operatorname: 'text',
+  mathbf: 'bf',
+  textbf: 'bf',
+  boldsymbol: 'bf',
+  bm: 'bf',
+  mathit: 'it',
+  textit: 'it',
+  texttt: 'tt',
+  mathtt: 'tt',
+  mathcal: 'cal',
+  mathbb: 'bb'
+};
+
+const LATEX_SPACES = {
+  ',': '\u2009',
+  ';': '\u2005',
+  ':': '\u2005',
+  ' ': ' ',
+  quad: '\u2003',
+  qquad: '\u2003\u2003',
+  '!': ''
+};
+
+const LATEX_IGNORED_SIZING = new Set([
+  'left', 'right', 'big', 'Big', 'bigg', 'Bigg',
+  'bigl', 'bigr', 'Bigl', 'Bigr', 'biggl', 'biggr', 'Biggl', 'Biggr',
+  'displaystyle', 'textstyle', 'scriptstyle', 'limits', 'nolimits'
+]);
+
 /**
- * Tokenize inline Markdown formatting into a safe AST.
+ * Recursive-descent LaTeX math AST parser (zero dependencies, handles nested braces,
+ * fractions, roots, sub/superscripts, styled text, Greek letters, and operators).
+ */
+export function parseLatexNodes(tex) {
+  const src = String(tex || '');
+  let pos = 0;
+
+  function skipWs() {
+    while (pos < src.length && /\s/.test(src[pos])) pos += 1;
+  }
+
+  function readBraced() {
+    if (src[pos] !== '{') return '';
+    pos += 1;
+    let depth = 1;
+    const start = pos;
+    while (pos < src.length && depth > 0) {
+      if (src[pos] === '\\' && pos + 1 < src.length) {
+        pos += 2;
+        continue;
+      }
+      if (src[pos] === '{') depth += 1;
+      else if (src[pos] === '}') depth -= 1;
+      if (depth > 0) pos += 1;
+    }
+    const inner = src.slice(start, pos);
+    if (src[pos] === '}') pos += 1;
+    return inner;
+  }
+
+  function readOptionalBracket() {
+    skipWs();
+    if (src[pos] !== '[') return null;
+    pos += 1;
+    let depth = 1;
+    const start = pos;
+    while (pos < src.length && depth > 0) {
+      if (src[pos] === '[') depth += 1;
+      else if (src[pos] === ']') depth -= 1;
+      if (depth > 0) pos += 1;
+    }
+    const inner = src.slice(start, pos);
+    if (src[pos] === ']') pos += 1;
+    return inner;
+  }
+
+  function readArg() {
+    skipWs();
+    if (pos >= src.length) return [];
+    if (src[pos] === '{') {
+      return parseLatexNodes(readBraced());
+    }
+    const atom = readAtom();
+    return atom ? [atom] : [];
+  }
+
+  function readAtom() {
+    if (pos >= src.length) return null;
+    const ch = src[pos];
+
+    if (ch === '{') {
+      return { type: 'group', children: parseLatexNodes(readBraced()) };
+    }
+
+    if (ch === '\\') {
+      pos += 1;
+      if (pos >= src.length) return { type: 'op', text: '\\' };
+      const next = src[pos];
+
+      if (next === '\\') {
+        pos += 1;
+        return { type: 'br' };
+      }
+
+      if (!/[a-zA-Z]/.test(next)) {
+        pos += 1;
+        if (next in LATEX_SPACES) return { type: 'space', text: LATEX_SPACES[next] };
+        if ('{}%_$&#|'.includes(next)) return { type: 'op', text: next };
+        return { type: 'op', text: next };
+      }
+
+      const start = pos;
+      while (pos < src.length && /[a-zA-Z]/.test(src[pos])) pos += 1;
+      const cmd = src.slice(start, pos);
+
+      if (cmd in LATEX_SPACES) return { type: 'space', text: LATEX_SPACES[cmd] };
+      if (LATEX_IGNORED_SIZING.has(cmd)) {
+        // Consume `.` after \left. or \right.
+        if ((cmd === 'left' || cmd === 'right') && src[pos] === '.') pos += 1;
+        return { type: 'noop' };
+      }
+      if (cmd === 'frac' || cmd === 'dfrac' || cmd === 'tfrac') {
+        const num = readArg();
+        const den = readArg();
+        return { type: 'frac', num, den };
+      }
+      if (cmd === 'sqrt') {
+        const root = readOptionalBracket();
+        const body = readArg();
+        return { type: 'sqrt', root: root ? parseLatexNodes(root) : null, body };
+      }
+      if (cmd in LATEX_STYLE_CMDS) {
+        const style = LATEX_STYLE_CMDS[cmd];
+        skipWs();
+        if (src[pos] === '{') {
+          const inner = readBraced();
+          // \text{...} preserves literal spaces & prose; allow nested \mathbf etc. if backslash present
+          if (style === 'text' && !inner.includes('\\') && !inner.includes('^') && !inner.includes('_')) {
+            return { type: 'styled', style, children: [{ type: 'rawtext', text: inner }] };
+          }
+          return { type: 'styled', style, children: parseLatexNodes(inner) };
+        }
+        return { type: 'styled', style, children: readArg() };
+      }
+      if (cmd in LATEX_SYMBOLS) {
+        return { type: 'sym', text: LATEX_SYMBOLS[cmd] };
+      }
+      if (LATEX_FUNCTIONS.has(cmd)) {
+        return { type: 'fn', text: cmd };
+      }
+      return { type: 'fn', text: cmd };
+    }
+
+    if (/\s/.test(ch)) {
+      while (pos < src.length && /\s/.test(src[pos])) pos += 1;
+      return { type: 'space', text: ' ' };
+    }
+
+    if (/[0-9]/.test(ch)) {
+      const start = pos;
+      while (pos < src.length && /[0-9.,]/.test(src[pos])) pos += 1;
+      return { type: 'num', text: src.slice(start, pos) };
+    }
+
+    if (/[a-zA-Z]/.test(ch)) {
+      pos += 1;
+      return { type: 'var', text: ch };
+    }
+
+    pos += 1;
+    if (ch === '-') return { type: 'op', text: '−' };
+    return { type: 'op', text: ch };
+  }
+
+  const nodes = [];
+  while (pos < src.length) {
+    if (src[pos] === '^' || src[pos] === '_') {
+      const isSup = src[pos] === '^';
+      pos += 1;
+      const script = readArg();
+      const prev = nodes[nodes.length - 1];
+      if (prev && prev.type !== 'space' && prev.type !== 'br' && prev.type !== 'noop') {
+        if (prev.type === 'script') {
+          if (isSup) prev.sup = script;
+          else prev.sub = script;
+        } else {
+          nodes[nodes.length - 1] = {
+            type: 'script',
+            base: prev,
+            sup: isSup ? script : null,
+            sub: isSup ? null : script
+          };
+        }
+      } else {
+        nodes.push({ type: 'script', base: null, sup: isSup ? script : null, sub: isSup ? null : script });
+      }
+      continue;
+    }
+
+    const atom = readAtom();
+    if (!atom || atom.type === 'noop') continue;
+    nodes.push(atom);
+  }
+
+  return nodes;
+}
+
+function appendLatexNodes(parent, nodes, inTextMode = false) {
+  for (const node of nodes) {
+    if (!node || node.type === 'noop') continue;
+    if (node.type === 'rawtext') {
+      parent.appendChild(document.createTextNode(node.text));
+    } else if (node.type === 'space') {
+      parent.appendChild(document.createTextNode(node.text));
+    } else if (node.type === 'br') {
+      parent.appendChild(document.createElement('br'));
+    } else if (node.type === 'num') {
+      parent.appendChild(document.createTextNode(node.text));
+    } else if (node.type === 'var') {
+      if (inTextMode) {
+        parent.appendChild(document.createTextNode(node.text));
+      } else {
+        parent.appendChild(el('var', { class: 'math-var', text: node.text }));
+      }
+    } else if (node.type === 'sym' || node.type === 'op') {
+      const spaced = ['=', '+', '−', '×', '÷', '≈', '≠', '≤', '≥', '→', '←', '↔', '⇒', '⇔'].includes(node.text);
+      if (spaced && !inTextMode) {
+        parent.appendChild(el('span', { class: 'math-op', text: node.text }));
+      } else {
+        parent.appendChild(document.createTextNode(node.text));
+      }
+    } else if (node.type === 'fn') {
+      parent.appendChild(el('span', { class: 'math-fn', text: node.text }));
+    } else if (node.type === 'group') {
+      appendLatexNodes(parent, node.children, inTextMode);
+    } else if (node.type === 'styled') {
+      const tag = node.style === 'bf' ? 'strong' : node.style === 'it' ? 'em' : 'span';
+      const span = el(tag, { class: `math-${node.style}` });
+      appendLatexNodes(span, node.children, node.style === 'text' || inTextMode);
+      parent.appendChild(span);
+    } else if (node.type === 'script') {
+      if (node.base) appendLatexNodes(parent, [node.base], inTextMode);
+      if (node.sub) {
+        const sub = el('sub', { class: 'math-sub' });
+        appendLatexNodes(sub, node.sub, inTextMode);
+        parent.appendChild(sub);
+      }
+      if (node.sup) {
+        const sup = el('sup', { class: 'math-sup' });
+        appendLatexNodes(sup, node.sup, inTextMode);
+        parent.appendChild(sup);
+      }
+    } else if (node.type === 'frac') {
+      const num = el('span', { class: 'math-num' });
+      const den = el('span', { class: 'math-den' });
+      appendLatexNodes(num, node.num, false);
+      appendLatexNodes(den, node.den, false);
+      parent.appendChild(el('span', { class: 'math-frac' }, [num, den]));
+    } else if (node.type === 'sqrt') {
+      const wrap = el('span', { class: 'math-sqrt' });
+      if (node.root) {
+        const root = el('sup', { class: 'math-sqrt-root' });
+        appendLatexNodes(root, node.root, false);
+        wrap.appendChild(root);
+      }
+      wrap.appendChild(el('span', { class: 'math-sqrt-sign', 'aria-hidden': 'true', text: '√' }));
+      const body = el('span', { class: 'math-sqrt-body' });
+      appendLatexNodes(body, node.body, false);
+      wrap.appendChild(body);
+      parent.appendChild(wrap);
+    }
+  }
+}
+
+/**
+ * Tokenize inline Markdown formatting (including inline LaTeX math $...$, \(...\), $$...$$) into a safe AST.
  */
 export function parseInlineTokens(text) {
   const src = String(text || '');
   const tokens = [];
-  const pattern = /(`+)([^`]+?)\1|\[([^\]]+)\]\(([^)\s]+)\)|\*\*\*([^*\n]+?)\*\*\*|\*\*([^*\n]+?)\*\*|(?<![\w])__([^_\n]+?)__(?![\w])|~~([^~\n]+?)~~|\*([^*\n]+?)\*|(?<![\w])_([^_\n]+?)_(?![\w])/g;
+  const pattern = /(`+)([^`]+?)\1|\$\$([^$\n]+?)\$\$|\\\((.+?)\\\)|(?<!\\)\$(?!\s)((?:\\.|[^$\\])+?)(?<!\s)\$|\[([^\]]+)\]\(([^)\s]+)\)|\*\*\*([^*\n]+?)\*\*\*|\*\*([^*\n]+?)\*\*|(?<![\w])__([^_\n]+?)__(?![\w])|~~([^~\n]+?)~~|\*([^*\n]+?)\*|(?<![\w])_([^_\n]+?)_(?![\w])/g;
   let lastIdx = 0;
   let m;
 
@@ -268,20 +689,26 @@ export function parseInlineTokens(text) {
     }
     if (m[2] !== undefined) {
       tokens.push({ type: 'code', text: m[2] });
-    } else if (m[3] !== undefined && m[4] !== undefined) {
-      if (isSafeHref(m[4])) {
-        tokens.push({ type: 'link', label: m[3], href: m[4] });
+    } else if (m[3] !== undefined) {
+      tokens.push({ type: 'math', tex: m[3].trim(), display: true });
+    } else if (m[4] !== undefined) {
+      tokens.push({ type: 'math', tex: m[4].trim(), display: false });
+    } else if (m[5] !== undefined) {
+      tokens.push({ type: 'math', tex: m[5].trim(), display: false });
+    } else if (m[6] !== undefined && m[7] !== undefined) {
+      if (isSafeHref(m[7])) {
+        tokens.push({ type: 'link', label: m[6], href: m[7] });
       } else {
         tokens.push({ type: 'text', text: m[0] });
       }
-    } else if (m[5] !== undefined) {
-      tokens.push({ type: 'bolditalic', children: parseInlineTokens(m[5]) });
-    } else if (m[6] !== undefined || m[7] !== undefined) {
-      tokens.push({ type: 'bold', children: parseInlineTokens(m[6] ?? m[7]) });
     } else if (m[8] !== undefined) {
-      tokens.push({ type: 'strike', children: parseInlineTokens(m[8]) });
+      tokens.push({ type: 'bolditalic', children: parseInlineTokens(m[8]) });
     } else if (m[9] !== undefined || m[10] !== undefined) {
-      tokens.push({ type: 'italic', children: parseInlineTokens(m[9] ?? m[10]) });
+      tokens.push({ type: 'bold', children: parseInlineTokens(m[9] ?? m[10]) });
+    } else if (m[11] !== undefined) {
+      tokens.push({ type: 'strike', children: parseInlineTokens(m[11]) });
+    } else if (m[12] !== undefined || m[13] !== undefined) {
+      tokens.push({ type: 'italic', children: parseInlineTokens(m[12] ?? m[13]) });
     }
     lastIdx = m.index + m[0].length;
   }
@@ -298,6 +725,10 @@ function appendTokens(parent, tokens) {
       parent.appendChild(document.createTextNode(tok.text));
     } else if (tok.type === 'code') {
       parent.appendChild(el('code', { class: 'tutor-inline-code', text: tok.text }));
+    } else if (tok.type === 'math') {
+      const span = el('span', { class: tok.display ? 'tutor-math-inline is-display' : 'tutor-math-inline', role: 'math' });
+      appendLatexNodes(span, parseLatexNodes(tok.tex));
+      parent.appendChild(span);
     } else if (tok.type === 'bold') {
       const node = el('strong');
       appendTokens(node, tok.children);
@@ -330,6 +761,13 @@ function appendTokens(parent, tokens) {
 }
 
 function renderBlock(block) {
+  if (block.type === 'math') {
+    const inner = el('div', { class: 'tutor-math-expr', role: 'math' });
+    appendLatexNodes(inner, parseLatexNodes(block.tex));
+    const wrap = el('div', { class: 'tutor-math-block' }, [inner]);
+    return { node: wrap, cursorHost: inner };
+  }
+
   if (block.type === 'heading') {
     const tag = `h${Math.min(6, Math.max(3, block.level + 2))}`;
     const node = el(tag, { class: `tutor-md-h tutor-md-h${Math.min(4, block.level)}` });
