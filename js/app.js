@@ -808,6 +808,10 @@ function setReviewFilter(nextFilter) {
 
 function renderReviewDeck(focusTarget = null) {
   const main = document.getElementById('main-content');
+  const prevViewportScroll = main.querySelector('.review-card-viewport')?.scrollTop || 0;
+  const prevFilterScroll = main.querySelector('.filter-pills')?.scrollLeft || 0;
+  const prevWinScroll = window.scrollY || 0;
+
   clearNode(main);
   document.title = 'Review deck: ELEC0137';
 
@@ -852,11 +856,21 @@ function renderReviewDeck(focusTarget = null) {
     if (i === 1) pills.push(el('span', { class: 'filter-divider', 'aria-hidden': 'true' }));
   });
 
-  const toolbar = el('div', { class: 'review-toolbar' }, [
-    el('div', { class: 'filter-pills', role: 'group', 'aria-label': 'Filter review cards' }, pills)
-  ]);
+  const pillsEl = el('div', { class: 'filter-pills', role: 'group', 'aria-label': 'Filter review cards' }, pills);
+  const toolbar = el('div', { class: 'review-toolbar' }, [pillsEl]);
   shell.appendChild(toolbar);
-  toolbar.querySelector('.filter-tab[aria-pressed="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  // Restore horizontal filter strip position without ever calling scrollIntoView (which jumps vertical scroll on iOS)
+  pillsEl.scrollLeft = prevFilterScroll;
+  const activePill = pillsEl.querySelector('.filter-tab[aria-pressed="true"]');
+  if (activePill && pillsEl.scrollWidth > pillsEl.clientWidth) {
+    const left = activePill.offsetLeft;
+    const right = left + activePill.offsetWidth;
+    if (left < pillsEl.scrollLeft) {
+      pillsEl.scrollLeft = Math.max(0, left - 12);
+    } else if (right > pillsEl.scrollLeft + pillsEl.clientWidth) {
+      pillsEl.scrollLeft = right - pillsEl.clientWidth + 12;
+    }
+  }
 
   const allById = new Map(getAllCards().map((c) => [c.id, c]));
   reviewSessionQueue = reviewSessionQueue.filter((id) => allById.has(id));
@@ -911,35 +925,37 @@ function renderReviewDeck(focusTarget = null) {
     });
     checkSvg.appendChild(svgEl('path', { d: 'M20 6 9 17l-5-5' }));
     shell.appendChild(
-      el('section', { class: 'review-card review-complete-card', id: 'active-review-card' }, [
-        el('div', { class: 'review-complete-badge' }, [checkSvg]),
-        el('h2', { class: 'section-heading', text: isDueFilter ? 'All due cards finished' : 'Session complete' }),
-        el('p', {
-          class: 'prose-block',
-          text: isDueFilter
-            ? 'Every due card is scheduled for a later day. Practice all cards or jump back to a Week Sheet.'
-            : 'You finished every card in this filter. Restart this queue or switch to another week.'
-        }),
-        el('div', { class: 'lab-actions' }, [
-          !isDueFilter
-            ? el('button', {
-                type: 'button',
-                class: 'btn btn-primary',
-                text: 'Restart this filter',
-                onClick: () => {
-                  pendingCardEnterAnim = true;
-                  ensureSessionQueue(reviewFilter, true);
-                  renderReviewDeck('next');
-                }
-              })
-            : null,
-          el('button', {
-            type: 'button',
-            class: isDueFilter ? 'btn btn-primary' : 'btn',
-            text: 'Practice all cards',
-            onClick: () => setReviewFilter('all')
+      el('div', { class: 'review-card-viewport' }, [
+        el('section', { class: 'review-card review-complete-card', id: 'active-review-card' }, [
+          el('div', { class: 'review-complete-badge' }, [checkSvg]),
+          el('h2', { class: 'section-heading', text: isDueFilter ? 'All due cards finished' : 'Session complete' }),
+          el('p', {
+            class: 'prose-block',
+            text: isDueFilter
+              ? 'Every due card is scheduled for a later day. Practice all cards or jump back to a Week Sheet.'
+              : 'You finished every card in this filter. Restart this queue or switch to another week.'
           }),
-          el('a', { href: '#home', class: 'btn', text: 'Back to Today' })
+          el('div', { class: 'lab-actions' }, [
+            !isDueFilter
+              ? el('button', {
+                  type: 'button',
+                  class: 'btn btn-primary',
+                  text: 'Restart this filter',
+                  onClick: () => {
+                    pendingCardEnterAnim = true;
+                    ensureSessionQueue(reviewFilter, true);
+                    renderReviewDeck('next');
+                  }
+                })
+              : null,
+            el('button', {
+              type: 'button',
+              class: isDueFilter ? 'btn btn-primary' : 'btn',
+              text: 'Practice all cards',
+              onClick: () => setReviewFilter('all')
+            }),
+            el('a', { href: '#home', class: 'btn', text: 'Back to Today' })
+          ])
         ])
       ])
     );
@@ -1069,7 +1085,8 @@ function renderReviewDeck(focusTarget = null) {
   cardEl.appendChild(liveStatus);
 
   const stage = el('div', { class: reviewSessionQueue.length > 1 ? 'review-deck-stage has-more' : 'review-deck-stage' }, [cardEl]);
-  shell.appendChild(stage);
+  const cardViewport = el('div', { class: 'review-card-viewport' }, [stage]);
+  shell.appendChild(cardViewport);
 
   const kbd = (t) => el('kbd', { text: t });
   if (!reviewReveal) {
@@ -1128,11 +1145,24 @@ function renderReviewDeck(focusTarget = null) {
     );
   }
 
-  // Preserve keyboard/VoiceOver focus across Reveal & Grade DOM swaps ([S6], [P3], [O6])
+  // Keep viewport and page scroll rock-solid on reveal; reset card viewport to top only on next card
   if (focusTarget === 'reveal') {
-    document.getElementById('btn-grade-again')?.focus({ preventScroll: true });
-  } else if (focusTarget === 'next') {
-    document.getElementById('btn-reveal-card')?.focus({ preventScroll: true });
+    cardViewport.scrollTop = prevViewportScroll;
+    if (prevWinScroll > 0 && window.scrollY !== prevWinScroll) {
+      window.scrollTo({ top: prevWinScroll, behavior: 'instant' });
+    }
+  } else {
+    cardViewport.scrollTop = 0;
+  }
+
+  // Preserve keyboard/VoiceOver focus on desktop/fine-pointer devices, but skip on touch taps so iOS Safari never jumps scroll
+  const isTouchOnly = window.matchMedia?.('(pointer: coarse) and (hover: none)')?.matches;
+  if (!isTouchOnly) {
+    if (focusTarget === 'reveal') {
+      document.getElementById('btn-grade-again')?.focus({ preventScroll: true });
+    } else if (focusTarget === 'next') {
+      document.getElementById('btn-reveal-card')?.focus({ preventScroll: true });
+    }
   }
 }
 

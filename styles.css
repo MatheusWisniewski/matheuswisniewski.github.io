@@ -4282,6 +4282,158 @@ body.has-thumb-bar .toast-region {
   }
 }
 
+/* ---------- Anki-style Fixed-Viewport Mobile Flashcards (<= 640px) ---------- */
+.grade-bar-single .btn,
+.grade-bar .btn {
+  min-height: 58px;
+}
+
+@media (max-width: 640px) {
+  html:has(body.has-thumb-bar) {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  body.has-thumb-bar {
+    height: 100dvh;
+    min-height: 100dvh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Keep mid-session banners and footer out of the phone review flow so nothing ever shifts */
+  body.has-thumb-bar #maldives-banner,
+  body.has-thumb-bar .site-footer {
+    display: none !important;
+  }
+
+  body.has-thumb-bar .top-bar {
+    position: relative;
+    flex: 0 0 auto;
+  }
+
+  body.has-thumb-bar .main-shell {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: var(--sp-2) var(--sp-3) 0;
+    overflow: hidden;
+  }
+
+  body.has-thumb-bar .review-shell {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  body.has-thumb-bar .review-header {
+    display: none;
+  }
+
+  body.has-thumb-bar .review-toolbar {
+    flex: 0 0 auto;
+    margin-bottom: var(--sp-2);
+  }
+
+  /* Single-row horizontally scrollable filter strip (replaces 3-row wrapping grid on phones) */
+  body.has-thumb-bar .filter-pills {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    gap: 6px;
+    padding: 2px 0;
+  }
+
+  body.has-thumb-bar .filter-pills::-webkit-scrollbar {
+    display: none;
+  }
+
+  body.has-thumb-bar .filter-tab {
+    min-height: 36px;
+    padding: 0 11px;
+    font-size: 0.8125rem;
+  }
+
+  body.has-thumb-bar .review-progress-wrap {
+    flex: 0 0 auto;
+    gap: 5px;
+    margin-bottom: var(--sp-2);
+  }
+
+  body.has-thumb-bar .review-progress-track {
+    height: 4px;
+  }
+
+  /* Dedicated scrollable card region: question stays pinned at top when answer reveals */
+  body.has-thumb-bar .review-card-viewport {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    padding: 2px 0 var(--sp-3);
+  }
+
+  body.has-thumb-bar .review-deck-stage {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+
+  body.has-thumb-bar .review-deck-stage.has-more::before,
+  body.has-thumb-bar .review-deck-stage.has-more::after {
+    display: none;
+  }
+
+  body.has-thumb-bar .review-card {
+    flex: 1 1 auto;
+    min-height: 100%;
+    padding: var(--sp-4);
+    border-radius: var(--radius-lg);
+  }
+
+  /* Locked-height bottom action dock (zero height jump between Reveal and Again/Good/Easy) */
+  body.has-thumb-bar .grade-bar-sticky {
+    position: static;
+    flex: 0 0 auto;
+    margin: 0 calc(-1 * var(--sp-3));
+    padding: var(--sp-2) var(--sp-3) calc(var(--sp-3) + env(safe-area-inset-bottom));
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  body.has-thumb-bar .grade-bar-single .btn,
+  body.has-thumb-bar .grade-bar .btn {
+    height: 58px;
+    min-height: 58px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  body.has-thumb-bar .grade-bar-single .keycap {
+    display: none;
+  }
+
+  /* Floating Undo toast sits cleanly above the locked bottom dock with zero layout impact */
+  body.has-thumb-bar .toast-region {
+    top: auto;
+    bottom: calc(82px + env(safe-area-inset-bottom)) !important;
+    left: var(--sp-3);
+    right: var(--sp-3);
+    max-width: none;
+  }
+}
+
 /* ---------- Print CSS (1-page Formula & Summary Sheet) ---------- */
 @media print {
   .top-bar,
