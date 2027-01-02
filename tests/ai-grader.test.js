@@ -530,3 +530,99 @@ test('assessHandwritingWithGemini streams thoughts and tool calls incrementally 
     globalThis.fetch = prevFetch;
   }
 });
+
+test('assessHandwritingWithGemini and askGeminiTutor automatically fall back to Free-Tier key on 402/429', async () => {
+  const store = new Map([
+    ['elec0137.geminiKey.v1', 'AIzaPaidPrimaryKey'],
+    ['elec0137.geminiFallbackKey.v1', 'AIzaFreeFallbackKey']
+  ]);
+  const prevStorage = globalThis.localStorage;
+  const prevFetch = globalThis.fetch;
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k)
+  };
+
+  const seenKeys = [];
+  globalThis.fetch = async (_url, opts) => {
+    const key = opts.headers['x-goog-api-key'];
+    seenKeys.push(key);
+    if (key === 'AIzaPaidPrimaryKey') {
+      return { ok: false, status: 402, text: async () => '{"error":{"message":"Prepay depleted"}}' };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [
+                {
+                  functionCall: {
+                    name: 'submit_assessment',
+                    args: {
+                      status: 'complete',
+                      verdict: 'correct',
+                      estimatedMarks: 10,
+                      maxMarks: 10,
+                      completedWork: 'Exact derivation.',
+                      stepFeedback: [{ step: 'Check', status: 'ok', note: 'Correct.' }],
+                      nextSteps: []
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      })
+    };
+  };
+
+  try {
+    const gradeRes = await assessHandwritingWithGemini({
+      pngDataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      question: {
+        marks: 10,
+        prompt: 'Test.',
+        checkpoints: [{ label: 'X', formatExpected: '1', marks: 10 }],
+        steps: ['Step 1'],
+        rubric: ['Rubric 1']
+      }
+    });
+    assert.equal(gradeRes.ok, true);
+    assert.equal(gradeRes.usedFallbackKey, true);
+    assert.deepEqual(seenKeys, ['AIzaPaidPrimaryKey', 'AIzaFreeFallbackKey']);
+
+    seenKeys.length = 0;
+    globalThis.fetch = async (_url, opts) => {
+      const key = opts.headers['x-goog-api-key'];
+      seenKeys.push(key);
+      if (key === 'AIzaPaidPrimaryKey') {
+        return { ok: false, status: 429, text: async () => '{"error":{"message":"Monthly spend cap reached"}}' };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: 'Served via Free-Tier fallback key.' }] } }]
+        })
+      };
+    };
+
+    const tutorRes = await askGeminiTutor({
+      card: { id: 'w1.t', weekId: 'w1', type: 'qa', tag: 'Test', prompt: 'Q?', answer: 'A.' },
+      history: [{ role: 'user', text: 'Explain?' }]
+    });
+    assert.equal(tutorRes.ok, true);
+    assert.equal(tutorRes.usedFallbackKey, true);
+    assert.equal(tutorRes.text, 'Served via Free-Tier fallback key.');
+    assert.deepEqual(seenKeys, ['AIzaPaidPrimaryKey', 'AIzaFreeFallbackKey']);
+  } finally {
+    globalThis.localStorage = prevStorage;
+    globalThis.fetch = prevFetch;
+  }
+});

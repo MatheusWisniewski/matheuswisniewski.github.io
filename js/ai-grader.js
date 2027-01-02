@@ -8,6 +8,7 @@
 import { normalizeAnnotationCalls } from './pencil-overlay.js';
 
 const API_KEY_STORAGE = 'elec0137.geminiKey.v1';
+const FALLBACK_API_KEY_STORAGE = 'elec0137.geminiFallbackKey.v1';
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const WORKER_PROXY_ORIGIN = 'https://study.matheuswisniewski.com';
 
@@ -158,6 +159,38 @@ export function setSavedGeminiKey(key) {
   } catch {
     return false;
   }
+}
+
+export function getSavedFallbackGeminiKey() {
+  try {
+    return (localStorage.getItem(FALLBACK_API_KEY_STORAGE) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function setSavedFallbackGeminiKey(key) {
+  try {
+    const clean = String(key || '').trim();
+    if (!clean) localStorage.removeItem(FALLBACK_API_KEY_STORAGE);
+    else localStorage.setItem(FALLBACK_API_KEY_STORAGE, clean);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getConfiguredGeminiKeys() {
+  const primary = getSavedGeminiKey();
+  const fallback = getSavedFallbackGeminiKey();
+  const keys = [];
+  if (primary) keys.push({ key: primary, isFallback: false });
+  if (fallback && fallback !== primary) keys.push({ key: fallback, isFallback: true });
+  return keys;
+}
+
+export function hasAnySavedGeminiKey() {
+  return getConfiguredGeminiKeys().length > 0;
 }
 
 function stripJsonFences(text) {
@@ -389,8 +422,8 @@ export async function assessHandwritingWithGemini({
   onProgress = null,
   signal = null
 }) {
-  const apiKey = getSavedGeminiKey();
-  if (!apiKey) {
+  const configuredKeys = getConfiguredGeminiKeys();
+  if (configuredKeys.length === 0) {
     return {
       ok: false,
       code: 'NO_KEY',
@@ -461,6 +494,8 @@ export async function assessHandwritingWithGemini({
   let lastErrText = '';
   let lastStatus = 0;
   let usedModel = GEMINI_MODELS[0];
+  let activeKey = configuredKeys[0].key;
+  let usedFallbackKey = configuredKeys[0].isFallback;
   let activeController = null;
   let timeoutId = null;
   let timedOut = false;
@@ -486,75 +521,96 @@ export async function assessHandwritingWithGemini({
 
   let unlinkSignal = () => {};
 
-  for (let i = 0; i < GEMINI_MODELS.length; i++) {
-    const model = GEMINI_MODELS[i];
-    usedModel = model;
-    const endpoint = `${getGeminiApiBase()}/${model}:streamGenerateContent?alt=sse`;
-    onProgress?.({ phase: 'connecting', model, message: `Connecting to ${model}…` });
+  keyLoop: for (let kIdx = 0; kIdx < configuredKeys.length; kIdx++) {
+    const keyEntry = configuredKeys[kIdx];
+    activeKey = keyEntry.key;
+    usedFallbackKey = keyEntry.isFallback;
+    const hasNextKey = kIdx < configuredKeys.length - 1;
 
-    // Retry once on transient mobile/Safari network drops (e.g. "Load failed")
-    let networkErr = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      activeController = new AbortController();
-      timedOut = false;
-      unlinkSignal = linkExternalSignal(activeController);
-      armTimeout(activeController);
-      try {
-        res = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey
-          },
-          body: JSON.stringify(body),
-          signal: activeController.signal
-        });
-        networkErr = null;
-        break;
-      } catch (err) {
-        clearTimeout(timeoutId);
-        unlinkSignal();
-        networkErr = err;
-        if (err?.name === 'AbortError') {
-          if (signal?.aborted && !timedOut) {
-            return { ok: false, code: 'ABORTED', error: 'AI review cancelled.' };
+    if (kIdx > 0) {
+      onProgress?.({
+        phase: 'fallback',
+        model: GEMINI_MODELS[0],
+        message: 'Primary key limit reached — switching to Free-Tier fallback key…'
+      });
+    }
+
+    for (let i = 0; i < GEMINI_MODELS.length; i++) {
+      const model = GEMINI_MODELS[i];
+      usedModel = model;
+      const endpoint = `${getGeminiApiBase()}/${model}:streamGenerateContent?alt=sse`;
+      onProgress?.({ phase: 'connecting', model, message: `Connecting to ${model}…` });
+
+      // Retry once on transient mobile/Safari network drops (e.g. "Load failed")
+      let networkErr = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        activeController = new AbortController();
+        timedOut = false;
+        unlinkSignal = linkExternalSignal(activeController);
+        armTimeout(activeController);
+        try {
+          res = await fetch(endpoint, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': activeKey
+            },
+            body: JSON.stringify(body),
+            signal: activeController.signal
+          });
+          networkErr = null;
+          break;
+        } catch (err) {
+          clearTimeout(timeoutId);
+          unlinkSignal();
+          networkErr = err;
+          if (err?.name === 'AbortError') {
+            if (signal?.aborted && !timedOut) {
+              return { ok: false, code: 'ABORTED', error: 'AI review cancelled.' };
+            }
+            return {
+              ok: false,
+              code: 'TIMEOUT',
+              error: `Gemini (${model}) took over 60s to respond. Retry in a moment or use the offline Scribble check.`
+            };
           }
-          return {
-            ok: false,
-            code: 'TIMEOUT',
-            error: `Gemini (${model}) took over 60s to respond. Retry in a moment or use the offline Scribble check.`
-          };
+          if (attempt === 0 && isRetryableNetworkError(err)) {
+            onProgress?.({ phase: 'retry', model, message: 'Connection hiccup — retrying…' });
+            await new Promise((r) => setTimeout(r, 600));
+            continue;
+          }
+          break;
         }
-        if (attempt === 0 && isRetryableNetworkError(err)) {
-          onProgress?.({ phase: 'retry', model, message: 'Connection hiccup — retrying…' });
-          await new Promise((r) => setTimeout(r, 600));
-          continue;
-        }
-        break;
       }
-    }
 
-    if (networkErr) {
-      return {
-        ok: false,
-        code: 'NETWORK',
-        error: `Could not reach Gemini API (${networkErr?.message || 'network error'}). On mobile 5G, keep the screen active and retry, or use offline Scribble grading.`
-      };
-    }
+      if (networkErr) {
+        return {
+          ok: false,
+          code: 'NETWORK',
+          error: `Could not reach Gemini API (${networkErr?.message || 'network error'}). On mobile 5G, keep the screen active and retry, or use offline Scribble grading.`
+        };
+      }
 
-    if (res.ok) break;
+      if (res.ok) break keyLoop;
 
-    clearTimeout(timeoutId);
-    unlinkSignal();
-    lastStatus = res.status;
-    lastErrText = await res.text().catch(() => '');
-    const hasMoreModels = i < GEMINI_MODELS.length - 1;
-    // Automatically try the next model if this one is unavailable (404), rate-limited (429), or overloaded (503)
-    if (hasMoreModels && (res.status === 404 || res.status === 429 || res.status === 503)) {
-      onProgress?.({ phase: 'fallback', model: GEMINI_MODELS[i + 1], message: `Switching to ${GEMINI_MODELS[i + 1]}…` });
-      continue;
+      clearTimeout(timeoutId);
+      unlinkSignal();
+      lastStatus = res.status;
+      lastErrText = await res.text().catch(() => '');
+
+      // Spend cap / billing depleted (402, 403, 429): jump straight to fallback key if configured
+      if (hasNextKey && (res.status === 402 || res.status === 403 || res.status === 429)) {
+        continue keyLoop;
+      }
+
+      const hasMoreModels = i < GEMINI_MODELS.length - 1;
+      // Automatically try the next model if this one is unavailable (404), rate-limited (429), or overloaded (503)
+      if (hasMoreModels && (res.status === 404 || res.status === 429 || res.status === 503)) {
+        onProgress?.({ phase: 'fallback', model: GEMINI_MODELS[i + 1], message: `Switching to ${GEMINI_MODELS[i + 1]}…` });
+        continue;
+      }
+      break keyLoop;
     }
-    break;
   }
 
   if (!res || !res.ok) {
@@ -565,11 +621,18 @@ export async function assessHandwritingWithGemini({
         error: 'Gemini API rejected your key (HTTP 401/403). Verify the key in "AI Key" and ensure Gemini API is enabled.'
       };
     }
+    if (lastStatus === 402) {
+      return {
+        ok: false,
+        code: 'HTTP_402',
+        error: 'Paid Gemini credit balance depleted (HTTP 402). Add a Free-Tier fallback key in "AI Key" or top up credits.'
+      };
+    }
     if (lastStatus === 429) {
       return {
         ok: false,
         code: 'HTTP_429',
-        error: 'Gemini API rate limit reached (HTTP 429). Wait a minute and retry, or use offline Scribble grading.'
+        error: 'Gemini API rate limit or spend cap reached (HTTP 429). Wait a minute and retry, or add a Free-Tier fallback key.'
       };
     }
     if (lastStatus === 400) {
@@ -661,7 +724,7 @@ export async function assessHandwritingWithGemini({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey
+          'x-goog-api-key': activeKey
         },
         body: JSON.stringify(followUpBody),
         signal: controller2.signal
@@ -709,6 +772,7 @@ export async function assessHandwritingWithGemini({
   return {
     ok: true,
     model: usedModel,
+    usedFallbackKey,
     result: sanitizeAssessmentPayload(
       parsedAssessment || {
         status: 'in_progress',
@@ -840,8 +904,8 @@ export function consumeSseBuffer(buffer, flush = false) {
  * Multi-turn flashcard tutor chat powered by Gemini Helium (streaming SSE with automatic 404/429 fallback).
  */
 export async function askGeminiTutor({ card, variantData = null, history = [], onChunk = null, signal = null }) {
-  const apiKey = getSavedGeminiKey();
-  if (!apiKey) {
+  const configuredKeys = getConfiguredGeminiKeys();
+  if (configuredKeys.length === 0) {
     return {
       ok: false,
       code: 'NO_KEY',
@@ -892,6 +956,7 @@ export async function askGeminiTutor({ card, variantData = null, history = [], o
   let lastStatus = 0;
   let lastErrText = '';
   let usedModel = GEMINI_MODELS[0];
+  let usedFallbackKey = configuredKeys[0].isFallback;
   let activeController = null;
   let timeoutId = null;
   let timedOut = false;
@@ -917,56 +982,67 @@ export async function askGeminiTutor({ card, variantData = null, history = [], o
 
   let unlinkSignal = () => {};
 
-  for (let i = 0; i < GEMINI_MODELS.length; i++) {
-    const model = GEMINI_MODELS[i];
-    usedModel = model;
-    const endpoint = `${getGeminiApiBase()}/${model}:streamGenerateContent?alt=sse`;
-    activeController = new AbortController();
-    timedOut = false;
-    unlinkSignal = linkExternalSignal(activeController);
-    armTimeout(activeController);
+  tutorKeyLoop: for (let kIdx = 0; kIdx < configuredKeys.length; kIdx++) {
+    const keyEntry = configuredKeys[kIdx];
+    usedFallbackKey = keyEntry.isFallback;
+    const hasNextKey = kIdx < configuredKeys.length - 1;
 
-    try {
-      res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey
-        },
-        body: JSON.stringify(body),
-        signal: activeController.signal
-      });
-    } catch (err) {
-      clearTimeout(timeoutId);
-      unlinkSignal();
-      if (err?.name === 'AbortError') {
-        if (signal?.aborted && !timedOut) {
-          return { ok: false, code: 'ABORTED', error: 'Response stopped.' };
+    for (let i = 0; i < GEMINI_MODELS.length; i++) {
+      const model = GEMINI_MODELS[i];
+      usedModel = model;
+      const endpoint = `${getGeminiApiBase()}/${model}:streamGenerateContent?alt=sse`;
+      activeController = new AbortController();
+      timedOut = false;
+      unlinkSignal = linkExternalSignal(activeController);
+      armTimeout(activeController);
+
+      try {
+        res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': keyEntry.key
+          },
+          body: JSON.stringify(body),
+          signal: activeController.signal
+        });
+      } catch (err) {
+        clearTimeout(timeoutId);
+        unlinkSignal();
+        if (err?.name === 'AbortError') {
+          if (signal?.aborted && !timedOut) {
+            return { ok: false, code: 'ABORTED', error: 'Response stopped.' };
+          }
+          return {
+            ok: false,
+            code: 'TIMEOUT',
+            error: `Gemini (${model}) took over 60s to respond. Try again in a moment.`
+          };
         }
         return {
           ok: false,
-          code: 'TIMEOUT',
-          error: `Gemini (${model}) took over 60s to respond. Try again in a moment.`
+          code: 'NETWORK',
+          error: `Could not reach Gemini API (${err?.message || 'network error'}).`
         };
       }
-      return {
-        ok: false,
-        code: 'NETWORK',
-        error: `Could not reach Gemini API (${err?.message || 'network error'}).`
-      };
-    }
 
-    if (res.ok) break;
+      if (res.ok) break tutorKeyLoop;
 
-    clearTimeout(timeoutId);
-    unlinkSignal();
-    lastStatus = res.status;
-    lastErrText = await res.text().catch(() => '');
-    const hasMoreModels = i < GEMINI_MODELS.length - 1;
-    if (hasMoreModels && (res.status === 404 || res.status === 429)) {
-      continue;
+      clearTimeout(timeoutId);
+      unlinkSignal();
+      lastStatus = res.status;
+      lastErrText = await res.text().catch(() => '');
+
+      if (hasNextKey && (res.status === 402 || res.status === 403 || res.status === 429)) {
+        continue tutorKeyLoop;
+      }
+
+      const hasMoreModels = i < GEMINI_MODELS.length - 1;
+      if (hasMoreModels && (res.status === 404 || res.status === 429 || res.status === 503)) {
+        continue;
+      }
+      break tutorKeyLoop;
     }
-    break;
   }
 
   if (!res || !res.ok) {
@@ -977,11 +1053,18 @@ export async function askGeminiTutor({ card, variantData = null, history = [], o
         error: 'Gemini API rejected your key (HTTP 401/403). Check your API key in the drawer header.'
       };
     }
+    if (lastStatus === 402) {
+      return {
+        ok: false,
+        code: 'HTTP_402',
+        error: 'Paid Gemini credit balance depleted (HTTP 402). Add a Free-Tier fallback key or top up credits.'
+      };
+    }
     if (lastStatus === 429) {
       return {
         ok: false,
         code: 'HTTP_429',
-        error: 'Gemini API rate limit reached (HTTP 429). Wait a moment and retry.'
+        error: 'Gemini API rate limit or spend cap reached (HTTP 429). Wait a moment or add a Free-Tier fallback key.'
       };
     }
     return {
@@ -1059,7 +1142,7 @@ export async function askGeminiTutor({ card, variantData = null, history = [], o
     if (!finalReply) {
       return { ok: false, code: 'EMPTY_REPLY', error: 'Gemini returned an empty response. Try asking again.' };
     }
-    return { ok: true, model: usedModel, text: finalReply };
+    return { ok: true, model: usedModel, usedFallbackKey, text: finalReply };
   }
 
   // Fallback for non-streaming responses or test mocks returning res.json()
@@ -1072,7 +1155,7 @@ export async function askGeminiTutor({ card, variantData = null, history = [], o
       return { ok: false, code: 'EMPTY_REPLY', error: 'Gemini returned an empty response. Try asking again.' };
     }
     onChunk?.(replyText, replyText, usedModel);
-    return { ok: true, model: usedModel, text: replyText };
+    return { ok: true, model: usedModel, usedFallbackKey, text: replyText };
   } catch {
     clearTimeout(timeoutId);
     unlinkSignal();

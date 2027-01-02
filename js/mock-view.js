@@ -10,7 +10,14 @@
 import { el, clearNode, createWorkingPanel, showToast } from './ui.js';
 import { MOCK_TEMPLATES, buildFullMockPaper, gradeCheckpoint } from './mocks.js';
 import { createPencilCanvas } from './pencil-canvas.js';
-import { getSavedGeminiKey, setSavedGeminiKey, assessHandwritingWithGemini } from './ai-grader.js';
+import {
+  getSavedGeminiKey,
+  setSavedGeminiKey,
+  getSavedFallbackGeminiKey,
+  setSavedFallbackGeminiKey,
+  hasAnySavedGeminiKey,
+  assessHandwritingWithGemini
+} from './ai-grader.js';
 
 const MOCK_STORAGE_KEY = 'elec0137.mock.v1';
 
@@ -208,7 +215,7 @@ export function renderMockWorkbench(main, focusTarget = null) {
   const isChecked = Boolean(mockState.checked.get(key) || isExamFrozen);
   const isRevealed = Boolean(mockState.revealed.get(key) || isChecked);
   const aiResult = mockState.aiResults.get(key) || null;
-  const keySaved = Boolean(getSavedGeminiKey());
+  const keySaved = hasAnySavedGeminiKey();
   const isTimerRunning = Boolean(mockState.examDeadlineMs);
 
   // Compact merged Header + Mode Bar ([P3], [P4]) — puts Apple Pencil canvas right above the fold
@@ -300,29 +307,48 @@ export function renderMockWorkbench(main, focusTarget = null) {
   ]);
   main.appendChild(topBar);
 
-  // Optional BYOK Gemini API Key Panel with proper <label for> ([P4])
+  // Optional BYOK Gemini API Key Panel with Primary (Paid) + Optional Fallback (Free-Tier) key
   if (mockState.showKeyPanel) {
     const keyInput = el('input', {
       id: 'gemini-api-key-input',
       type: 'password',
       class: 'scribble-input',
-      placeholder: 'AIza… (stored only on this device)',
+      placeholder: 'Primary key: AIza… (Paid or Free — stored only on this device)',
       value: getSavedGeminiKey(),
+      autocomplete: 'off'
+    });
+    const fallbackInput = el('input', {
+      id: 'gemini-fallback-key-input',
+      type: 'password',
+      class: 'scribble-input',
+      placeholder: 'Optional fallback Free-Tier key: AIza… (auto-used if Paid cap is hit)',
+      value: getSavedFallbackGeminiKey(),
       autocomplete: 'off'
     });
     main.appendChild(
       el('section', { class: 'surface-card mock-key-panel' }, [
-        el('label', { class: 'checkpoint-label', for: 'gemini-api-key-input', text: 'Optional Gemini API Key (BYOK — sent only to Google Gemini via x-goog-api-key header)' }),
+        el('label', { class: 'checkpoint-label', for: 'gemini-api-key-input', text: 'Primary Gemini API Key (Paid or Default — stored only on this device)' }),
+        el('div', { class: 'mock-key-row' }, [keyInput]),
+        el('label', { class: 'checkpoint-label', for: 'gemini-fallback-key-input', text: 'Optional Fallback Key (Free Tier — auto-used if Primary hits spend cap or 429/402)' }),
         el('div', { class: 'mock-key-row' }, [
-          keyInput,
+          fallbackInput,
           el('button', {
             type: 'button',
             class: 'btn btn-primary',
-            text: 'Save Key',
+            text: 'Save Keys',
             onClick: () => {
               setSavedGeminiKey(keyInput.value);
+              setSavedFallbackGeminiKey(fallbackInput.value);
               mockState.showKeyPanel = false;
-              showToast(keyInput.value.trim() ? 'Gemini API key saved locally on this device.' : 'Gemini API key cleared.');
+              const hasPrimary = Boolean(keyInput.value.trim());
+              const hasFb = Boolean(fallbackInput.value.trim());
+              showToast(
+                hasPrimary && hasFb
+                  ? 'Primary + Free-Tier fallback keys saved on this device.'
+                  : hasPrimary || hasFb
+                    ? 'Gemini API key saved locally on this device.'
+                    : 'Gemini API keys cleared.'
+              );
               renderMockWorkbench(main);
             }
           }),
@@ -330,11 +356,12 @@ export function renderMockWorkbench(main, focusTarget = null) {
             ? el('button', {
                 type: 'button',
                 class: 'text-btn',
-                text: 'Remove',
+                text: 'Remove All',
                 onClick: () => {
                   setSavedGeminiKey('');
+                  setSavedFallbackGeminiKey('');
                   mockState.showKeyPanel = false;
-                  showToast('Gemini API key removed.');
+                  showToast('Gemini API keys removed.');
                   renderMockWorkbench(main);
                 }
               })
@@ -508,7 +535,7 @@ export function renderMockWorkbench(main, focusTarget = null) {
         showToast('Write or sketch your working on the Apple Pencil scratchpad first.');
         return;
       }
-      if (!getSavedGeminiKey()) {
+      if (!hasAnySavedGeminiKey()) {
         mockState.showKeyPanel = true;
         renderMockWorkbench(main);
         showToast('Add your Gemini API key above to enable AI handwriting grading (or use Check Answers offline).');

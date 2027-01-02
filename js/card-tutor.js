@@ -8,7 +8,14 @@
  */
 
 import { el, svgEl, clearNode, showToast } from './ui.js';
-import { getSavedGeminiKey, setSavedGeminiKey, askGeminiTutor } from './ai-grader.js';
+import {
+  getSavedGeminiKey,
+  setSavedGeminiKey,
+  getSavedFallbackGeminiKey,
+  setSavedFallbackGeminiKey,
+  hasAnySavedGeminiKey,
+  askGeminiTutor
+} from './ai-grader.js';
 import { renderMarkdownToFragment } from './markdown.js';
 
 const chatHistoryByCard = new Map();
@@ -135,7 +142,7 @@ function renderDrawerContent({ focusInput = false } = {}) {
   activeMessagesEl = null;
 
   const history = getHistory(activeCard.id);
-  const hasKey = Boolean(getSavedGeminiKey());
+  const hasKey = hasAnySavedGeminiKey();
   const cleanTopic = String(activeCard.tag || '').replace(/\s*·\s*/g, ': ');
   const activePrompt = activeCard.type === 'calc-variant' && activeVariantData
     ? activeVariantData.prompt
@@ -196,11 +203,20 @@ function renderDrawerContent({ focusInput = false } = {}) {
     const keyInput = el('input', {
       type: 'password',
       class: 'tutor-key-input',
-      placeholder: 'Paste Gemini API key (AIza...)',
+      placeholder: 'Primary key: AIza… (Paid or Default)',
       value: getSavedGeminiKey(),
       autocomplete: 'off',
       spellcheck: 'false',
-      'aria-label': 'Gemini API key'
+      'aria-label': 'Primary Gemini API key'
+    });
+    const fallbackInput = el('input', {
+      type: 'password',
+      class: 'tutor-key-input',
+      placeholder: 'Optional fallback Free-Tier key: AIza…',
+      value: getSavedFallbackGeminiKey(),
+      autocomplete: 'off',
+      spellcheck: 'false',
+      'aria-label': 'Fallback Free-Tier Gemini API key'
     });
     const saveKeyBtn = el('button', {
       type: 'button',
@@ -208,15 +224,25 @@ function renderDrawerContent({ focusInput = false } = {}) {
       text: 'Save',
       onClick: () => {
         setSavedGeminiKey(keyInput.value);
+        setSavedFallbackGeminiKey(fallbackInput.value);
         showKeyPanel = false;
-        showToast(keyInput.value.trim() ? 'Gemini API key saved on this device.' : 'Gemini API key cleared.');
+        const hasP = Boolean(keyInput.value.trim());
+        const hasF = Boolean(fallbackInput.value.trim());
+        showToast(
+          hasP && hasF
+            ? 'Primary + Free-Tier fallback keys saved on this device.'
+            : hasP || hasF
+              ? 'Gemini API key saved on this device.'
+              : 'Gemini API keys cleared.'
+        );
         renderDrawerContent({ focusInput: true });
       }
     });
     drawerPanel.appendChild(
       el('div', { class: 'tutor-key-panel' }, [
-        el('p', { class: 'tutor-key-note', text: 'Stored only on this device. Shared with the Mock Lab AI grader.' }),
-        el('div', { class: 'tutor-key-row' }, [keyInput, saveKeyBtn])
+        el('p', { class: 'tutor-key-note', text: 'Stored only on this device. Shared with Mock Lab. Fallback key auto-activates on 429/402.' }),
+        el('div', { class: 'tutor-key-row' }, [keyInput]),
+        el('div', { class: 'tutor-key-row' }, [fallbackInput, saveKeyBtn])
       ])
     );
   }
@@ -347,7 +373,7 @@ async function submitQuestion(questionText) {
   const clean = String(questionText || '').trim();
   if (!clean) return;
 
-  if (!getSavedGeminiKey()) {
+  if (!hasAnySavedGeminiKey()) {
     showKeyPanel = true;
     showToast('Add your Gemini API key in the tutor drawer first.');
     renderDrawerContent();
