@@ -678,9 +678,11 @@ export function createPencilCanvas({
         if (pt.y + 24 > maxY) maxY = Math.ceil(pt.y + 24);
       }
     }
+    const MAX_DIM = 1200;
+    const scale = Math.min(1, MAX_DIM / Math.max(maxX, maxY));
     const out = document.createElement('canvas');
-    out.width = maxX;
-    out.height = maxY;
+    out.width = Math.max(1, Math.round(maxX * scale));
+    out.height = Math.max(1, Math.round(maxY * scale));
     const octx = out.getContext('2d');
     const lightColors = {
       paper: '#FFFEFB',
@@ -690,12 +692,25 @@ export function createPencilCanvas({
       amber: '#A34808',
       highlight: 'rgba(229, 154, 56, 0.30)'
     };
+    octx.save();
+    octx.scale(scale, scale);
     drawDotGrid(octx, maxX, maxY, lightColors);
     for (const s of strokes) {
       drawSingleStroke(octx, s, lightColors);
     }
+    octx.restore();
+    // JPEG on crisp paper background is 4-6x smaller than PNG for fast 5G/iOS uploads
+    let dataUrl = '';
+    try {
+      dataUrl = out.toDataURL('image/jpeg', 0.88);
+    } catch {
+      dataUrl = out.toDataURL('image/png');
+    }
+    if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+      dataUrl = out.toDataURL('image/png');
+    }
     return {
-      pngDataUrl: out.toDataURL('image/png'),
+      pngDataUrl: dataUrl,
       width: maxX,
       height: maxY
     };

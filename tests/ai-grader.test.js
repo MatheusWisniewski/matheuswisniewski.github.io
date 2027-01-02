@@ -173,10 +173,11 @@ test('assessHandwritingWithGemini falls back on 404 and omits deprecated tempera
     assert.equal(res.ok, true);
     assert.equal(res.model, GEMINI_MODELS[1]);
     assert.equal(calledUrls.length, 2);
-    assert.ok(calledUrls[0].includes(`/${GEMINI_MODELS[0]}:generateContent`));
-    assert.ok(calledUrls[1].includes(`/${GEMINI_MODELS[1]}:generateContent`));
+    assert.ok(calledUrls[0].includes(`/${GEMINI_MODELS[0]}:streamGenerateContent?alt=sse`));
+    assert.ok(calledUrls[1].includes(`/${GEMINI_MODELS[1]}:streamGenerateContent?alt=sse`));
     assert.equal('temperature' in sentBodies[0].generationConfig, false);
     assert.equal(sentBodies[0].generationConfig.thinkingConfig?.thinkingLevel, 'LOW');
+    assert.equal(sentBodies[0].generationConfig.thinkingConfig?.includeThoughts, true);
     assert.equal(res.result.estimatedMarks, 10);
   } finally {
     globalThis.localStorage = prevStorage;
@@ -454,6 +455,76 @@ test('assessHandwritingWithGemini runs turn-2 follow-up if model emits drawing c
     assert.equal(res.ok, true);
     assert.equal(res.result.status, 'early_start');
     assert.equal(res.result.overlay.annotations.length, 1);
+  } finally {
+    globalThis.localStorage = prevStorage;
+    globalThis.fetch = prevFetch;
+  }
+});
+
+test('assessHandwritingWithGemini streams thoughts and tool calls incrementally via SSE and retries once on Load failed', async () => {
+  const store = new Map([['elec0137.geminiKey.v1', 'AIzaStreamToolKey']]);
+  const prevStorage = globalThis.localStorage;
+  const prevFetch = globalThis.fetch;
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k)
+  };
+
+  const encoder = new TextEncoder();
+  const sseChunks = [
+    'data: {"candidates":[{"content":{"role":"model","parts":[{"thought":true,"text":"Checking IB packet headers..."}]}}]}\n\n',
+    'data: {"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"add_mark","args":{"x":220,"y":310,"mark":"check","tone":"correct","label":"LRH"}}}]}}]}\n\n',
+    'data: {"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"add_text","args":{"x":450,"y":600,"text":"Add VCRC (2 B) at tail","tone":"hint","kind":"next_step"}}}]}}]}\n\n',
+    'data: {"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"submit_assessment","args":{"status":"in_progress","verdict":"partial","estimatedMarks":6,"maxMarks":10,"completedWork":"Drew LRH, Payload, and ICRC.","stepFeedback":[{"step":"Framing","status":"ok","note":"Payload and ICRC labeled."}],"nextSteps":["Add VCRC (2 B) after ICRC."]}}}]}}]}\n\n'
+  ];
+
+  let attempts = 0;
+  let capturedMime = '';
+  globalThis.fetch = async (_url, opts) => {
+    attempts += 1;
+    const body = JSON.parse(opts.body);
+    capturedMime = body.contents[0].parts[1].inlineData.mimeType;
+    if (attempts === 1) {
+      throw new TypeError('Load failed');
+    }
+    const stream = new ReadableStream({
+      start(controller) {
+        for (const c of sseChunks) controller.enqueue(encoder.encode(c));
+        controller.close();
+      }
+    });
+    return { ok: true, status: 200, body: stream };
+  };
+
+  const events = [];
+  try {
+    const res = await assessHandwritingWithGemini({
+      pngDataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      imageWidth: 720,
+      imageHeight: 460,
+      question: {
+        marks: 10,
+        prompt: 'Sketch IB packet.',
+        checkpoints: [{ label: 'Framing', formatExpected: 'LRH..VCRC', marks: 10 }],
+        steps: ['Draw LRH, optional GRH, BTH, Payload, ICRC, VCRC.'],
+        rubric: ['All fields present']
+      },
+      onProgress: (ev) => events.push(ev)
+    });
+
+    assert.equal(attempts, 2);
+    assert.equal(capturedMime, 'image/jpeg');
+    assert.equal(res.ok, true);
+    assert.equal(res.result.estimatedMarks, 6);
+    assert.equal(res.result.overlay.annotations.length, 2);
+    assert.ok(events.some((e) => e.phase === 'retry'));
+    assert.ok(events.some((e) => e.phase === 'thinking' && e.thoughtText.includes('Checking IB packet headers')));
+    const toolEvents = events.filter((e) => e.phase === 'tool');
+    assert.equal(toolEvents.length, 2);
+    assert.equal(toolEvents[0].annotations.length, 1);
+    assert.equal(toolEvents[1].annotations.length, 2);
+    assert.ok(events.some((e) => e.phase === 'assessment'));
   } finally {
     globalThis.localStorage = prevStorage;
     globalThis.fetch = prevFetch;

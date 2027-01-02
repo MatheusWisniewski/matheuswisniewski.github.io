@@ -221,12 +221,160 @@ function sanitizeAssessmentPayload(raw, question, annotations, imageWidth, image
   };
 }
 
+export function describeOverlayToolCall(call) {
+  if (!call || typeof call.name !== 'string') return 'Updating overlay';
+  const args = call.args || {};
+  if (call.name === 'add_mark') {
+    const sym = args.mark === 'check' ? 'check mark' : args.mark === 'cross' ? 'cross mark' : args.mark === 'star' ? 'star' : 'question mark';
+    return args.label ? `Placed ${sym} (${args.label})` : `Placed ${sym}`;
+  }
+  if (call.name === 'draw_shape') {
+    const kind = args.dashed ? 'next-step frame' : args.shape === 'highlight' ? 'highlight' : args.shape || 'shape';
+    return args.label ? `Drew ${kind}: ${args.label}` : `Drew ${kind}`;
+  }
+  if (call.name === 'draw_line') {
+    const style = String(args.style || 'line').replace(/_/g, ' ');
+    return args.label ? `Drew ${style}: ${args.label}` : `Drew ${style}`;
+  }
+  if (call.name === 'add_text') {
+    const snippet = String(args.text || '').trim().slice(0, 44);
+    return snippet ? `Added note: "${snippet}"` : 'Added annotation note';
+  }
+  if (call.name === 'submit_assessment') {
+    return 'Finalizing grade and next steps';
+  }
+  return `Running ${call.name}`;
+}
+
+function parseDataUrlImage(dataUrl) {
+  const raw = String(dataUrl || '');
+  const match = raw.match(/^data:(image\/(?:png|jpeg|webp));base64,(.+)$/);
+  if (match) return { mimeType: match[1], base64: match[2] };
+  const stripped = raw.replace(/^data:image\/png;base64,/, '');
+  return { mimeType: 'image/png', base64: stripped };
+}
+
+function isRetryableNetworkError(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    err?.name === 'TypeError' ||
+    msg.includes('load failed') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('network')
+  );
+}
+
+async function readGeminiAssessmentResponse(res, {
+  model,
+  imageWidth,
+  imageHeight,
+  question,
+  armTimeout,
+  onProgress
+}) {
+  const modelParts = [];
+  const allCalls = [];
+  const drawCalls = [];
+  let assessmentCall = null;
+  let thoughtText = '';
+  let plainText = '';
+
+  const ingestPayload = (payload) => {
+    const parts = payload?.candidates?.[0]?.content?.parts;
+    if (!Array.isArray(parts)) return;
+    for (const part of parts) {
+      if (!part || typeof part !== 'object') continue;
+      modelParts.push(part);
+
+      if (part.thought && typeof part.text === 'string' && part.text) {
+        thoughtText += part.text;
+        onProgress?.({
+          phase: 'thinking',
+          model,
+          thoughtText,
+          delta: part.text
+        });
+        continue;
+      }
+
+      if (!part.thought && part.functionCall && typeof part.functionCall.name === 'string') {
+        const call = {
+          name: part.functionCall.name,
+          args: part.functionCall.args && typeof part.functionCall.args === 'object' ? part.functionCall.args : {}
+        };
+        allCalls.push(call);
+        if (OVERLAY_TOOL_NAMES.has(call.name)) {
+          drawCalls.push(call);
+          const annotations = normalizeAnnotationCalls(drawCalls);
+          onProgress?.({
+            phase: 'tool',
+            model,
+            toolCall: call,
+            label: describeOverlayToolCall(call),
+            annotations,
+            overlay: {
+              sourceWidth: Math.max(1, Number(imageWidth) || 720),
+              sourceHeight: Math.max(1, Number(imageHeight) || 460),
+              annotations
+            }
+          });
+        } else if (call.name === 'submit_assessment') {
+          assessmentCall = call;
+          const annotations = normalizeAnnotationCalls(drawCalls);
+          onProgress?.({
+            phase: 'assessment',
+            model,
+            toolCall: call,
+            label: describeOverlayToolCall(call),
+            annotations,
+            assessment: sanitizeAssessmentPayload(call.args, question, annotations, imageWidth, imageHeight)
+          });
+        }
+        continue;
+      }
+
+      if (!part.thought && typeof part.text === 'string' && part.text) {
+        plainText += part.text;
+      }
+    }
+  };
+
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      armTimeout?.();
+      buffer += decoder.decode(value, { stream: true });
+      const { payloads, remainder } = consumeSseBuffer(buffer, false);
+      buffer = remainder;
+      for (const payload of payloads) {
+        ingestPayload(payload);
+      }
+    }
+    buffer += decoder.decode();
+    const { payloads } = consumeSseBuffer(buffer, true);
+    for (const payload of payloads) {
+      ingestPayload(payload);
+    }
+  } else {
+    const data = await res.json();
+    ingestPayload(data);
+  }
+
+  return { modelParts, allCalls, drawCalls, assessmentCall, thoughtText, plainText };
+}
+
 export async function assessHandwritingWithGemini({
   pngDataUrl,
   imageWidth = 720,
   imageHeight = 460,
   question,
-  userTypedAnswers = {}
+  userTypedAnswers = {},
+  onProgress = null,
+  signal = null
 }) {
   const apiKey = getSavedGeminiKey();
   if (!apiKey) {
@@ -244,8 +392,8 @@ export async function assessHandwritingWithGemini({
     };
   }
 
-  const base64Png = String(pngDataUrl || '').replace(/^data:image\/png;base64,/, '');
-  if (!base64Png) {
+  const { mimeType, base64: base64Img } = parseDataUrlImage(pngDataUrl);
+  if (!base64Img) {
     return { ok: false, code: 'EMPTY', error: 'Write or sketch on the scratchpad first before assessing handwriting.' };
   }
 
@@ -273,7 +421,7 @@ export async function assessHandwritingWithGemini({
       role: 'user',
       parts: [
         { text: promptText },
-        { inlineData: { mimeType: 'image/png', data: base64Png } }
+        { inlineData: { mimeType, data: base64Img } }
       ]
     }
   ];
@@ -290,7 +438,8 @@ export async function assessHandwritingWithGemini({
     },
     generationConfig: {
       thinkingConfig: {
-        thinkingLevel: 'LOW'
+        thinkingLevel: 'LOW',
+        includeThoughts: true
       }
     }
   };
@@ -299,48 +448,97 @@ export async function assessHandwritingWithGemini({
   let lastErrText = '';
   let lastStatus = 0;
   let usedModel = GEMINI_MODELS[0];
+  let activeController = null;
+  let timeoutId = null;
+  let timedOut = false;
+
+  const armTimeout = (controller) => {
+    clearTimeout(timeoutId);
+    timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, REQUEST_TIMEOUT_MS);
+  };
+
+  const linkExternalSignal = (controller) => {
+    if (!signal) return () => {};
+    if (signal.aborted) {
+      controller.abort();
+      return () => {};
+    }
+    const onAbort = () => controller.abort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    return () => signal.removeEventListener('abort', onAbort);
+  };
+
+  let unlinkSignal = () => {};
 
   for (let i = 0; i < GEMINI_MODELS.length; i++) {
     const model = GEMINI_MODELS[i];
     usedModel = model;
-    const endpoint = `${GEMINI_API_BASE}/${model}:generateContent`;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const endpoint = `${GEMINI_API_BASE}/${model}:streamGenerateContent?alt=sse`;
+    onProgress?.({ phase: 'connecting', model, message: `Connecting to ${model}…` });
 
-    try {
-      res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey
-        },
-        body: JSON.stringify(body),
-        signal: controller.signal
-      });
-    } catch (err) {
-      clearTimeout(timeoutId);
-      if (err?.name === 'AbortError') {
-        return {
-          ok: false,
-          code: 'TIMEOUT',
-          error: `Gemini (${model}) took over 60s to respond. Retry in a moment or use the offline Scribble check.`
-        };
+    // Retry once on transient mobile/Safari network drops (e.g. "Load failed")
+    let networkErr = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      activeController = new AbortController();
+      timedOut = false;
+      unlinkSignal = linkExternalSignal(activeController);
+      armTimeout(activeController);
+      try {
+        res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey
+          },
+          body: JSON.stringify(body),
+          signal: activeController.signal
+        });
+        networkErr = null;
+        break;
+      } catch (err) {
+        clearTimeout(timeoutId);
+        unlinkSignal();
+        networkErr = err;
+        if (err?.name === 'AbortError') {
+          if (signal?.aborted && !timedOut) {
+            return { ok: false, code: 'ABORTED', error: 'AI review cancelled.' };
+          }
+          return {
+            ok: false,
+            code: 'TIMEOUT',
+            error: `Gemini (${model}) took over 60s to respond. Retry in a moment or use the offline Scribble check.`
+          };
+        }
+        if (attempt === 0 && isRetryableNetworkError(err)) {
+          onProgress?.({ phase: 'retry', model, message: 'Connection hiccup — retrying…' });
+          await new Promise((r) => setTimeout(r, 600));
+          continue;
+        }
+        break;
       }
+    }
+
+    if (networkErr) {
       return {
         ok: false,
         code: 'NETWORK',
-        error: `Could not reach Gemini API (${err?.message || 'network error'}). Offline Scribble grading still works normally.`
+        error: `Could not reach Gemini API (${networkErr?.message || 'network error'}). On mobile 5G, keep the screen active and retry, or use offline Scribble grading.`
       };
     }
-    clearTimeout(timeoutId);
 
     if (res.ok) break;
 
+    clearTimeout(timeoutId);
+    unlinkSignal();
     lastStatus = res.status;
     lastErrText = await res.text().catch(() => '');
     const hasMoreModels = i < GEMINI_MODELS.length - 1;
-    // Automatically try the next free-tier model if this one is unavailable (404) or rate-limited (429)
-    if (hasMoreModels && (res.status === 404 || res.status === 429)) {
+    // Automatically try the next model if this one is unavailable (404), rate-limited (429), or overloaded (503)
+    if (hasMoreModels && (res.status === 404 || res.status === 429 || res.status === 503)) {
+      onProgress?.({ phase: 'fallback', model: GEMINI_MODELS[i + 1], message: `Switching to ${GEMINI_MODELS[i + 1]}…` });
       continue;
     }
     break;
@@ -375,74 +573,102 @@ export async function assessHandwritingWithGemini({
     };
   }
 
-  let data;
+  let turn1;
   try {
-    data = await res.json();
-  } catch {
+    turn1 = await readGeminiAssessmentResponse(res, {
+      model: usedModel,
+      imageWidth,
+      imageHeight,
+      question,
+      armTimeout: () => armTimeout(activeController),
+      onProgress
+    });
+  } catch (err) {
+    clearTimeout(timeoutId);
+    unlinkSignal();
+    if (err?.name === 'AbortError') {
+      if (signal?.aborted && !timedOut) {
+        return { ok: false, code: 'ABORTED', error: 'AI review cancelled.' };
+      }
+      return {
+        ok: false,
+        code: 'TIMEOUT',
+        error: `Gemini (${usedModel}) stalled while streaming. Retry or use offline Scribble check.`
+      };
+    }
     return {
       ok: false,
-      code: 'PARSE',
-      error: 'Gemini returned an unreadable response format. Try again or verify against the step-by-step worked solution below.'
+      code: 'STREAM',
+      error: `Stream interrupted (${err?.message || 'network error'}). Try again or verify against the step-by-step worked solution below.`
     };
   }
+  clearTimeout(timeoutId);
+  unlinkSignal();
 
-  const allCalls = extractGeminiFunctionCalls(data);
-  const drawCalls = allCalls.filter((c) => OVERLAY_TOOL_NAMES.has(c.name));
-  let assessmentCall = allCalls.find((c) => c.name === 'submit_assessment') || null;
+  const drawCalls = turn1.drawCalls;
+  let assessmentCall = turn1.assessmentCall;
 
-  // If the model emitted only drawing tool calls on turn 1, run a quick turn 2 to collect submit_assessment
-  if (!assessmentCall && drawCalls.length > 0) {
-    const modelContent = data?.candidates?.[0]?.content;
-    if (modelContent) {
-      const followUpBody = {
-        contents: [
-          ...initialContents,
-          modelContent,
-          {
-            role: 'user',
-            parts: drawCalls.map((c) => ({
-              functionResponse: {
-                name: c.name,
-                response: { ok: true, drawn: true }
-              }
-            }))
-          }
-        ],
-        tools: [{ functionDeclarations: HANDWRITING_TOOLS }],
-        toolConfig: {
-          functionCallingConfig: {
-            mode: 'ANY',
-            allowedFunctionNames: ['submit_assessment']
-          }
-        },
-        generationConfig: {
-          thinkingConfig: {
-            thinkingLevel: 'LOW'
-          }
+  // If the model emitted only drawing tool calls on turn 1, run a quick streamed turn 2 to collect submit_assessment
+  if (!assessmentCall && drawCalls.length > 0 && turn1.modelParts.length > 0) {
+    onProgress?.({ phase: 'summarizing', model: usedModel, message: 'Writing final feedback and marks…' });
+    const followUpBody = {
+      contents: [
+        ...initialContents,
+        { role: 'model', parts: turn1.modelParts },
+        {
+          role: 'user',
+          parts: drawCalls.map((c) => ({
+            functionResponse: {
+              name: c.name,
+              response: { ok: true, drawn: true }
+            }
+          }))
         }
-      };
-
-      const controller2 = new AbortController();
-      const timeout2 = setTimeout(() => controller2.abort(), REQUEST_TIMEOUT_MS);
-      try {
-        const res2 = await fetch(`${GEMINI_API_BASE}/${usedModel}:generateContent`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey
-          },
-          body: JSON.stringify(followUpBody),
-          signal: controller2.signal
-        });
-        clearTimeout(timeout2);
-        if (res2.ok) {
-          const data2 = await res2.json();
-          const calls2 = extractGeminiFunctionCalls(data2);
-          assessmentCall = calls2.find((c) => c.name === 'submit_assessment') || null;
+      ],
+      tools: [{ functionDeclarations: HANDWRITING_TOOLS }],
+      toolConfig: {
+        functionCallingConfig: {
+          mode: 'ANY',
+          allowedFunctionNames: ['submit_assessment']
         }
-      } catch {
-        clearTimeout(timeout2);
+      },
+      generationConfig: {
+        thinkingConfig: {
+          thinkingLevel: 'LOW',
+          includeThoughts: true
+        }
       }
+    };
+
+    const controller2 = new AbortController();
+    const unlink2 = linkExternalSignal(controller2);
+    armTimeout(controller2);
+    try {
+      const res2 = await fetch(`${GEMINI_API_BASE}/${usedModel}:streamGenerateContent?alt=sse`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
+        body: JSON.stringify(followUpBody),
+        signal: controller2.signal
+      });
+      if (res2.ok) {
+        const turn2 = await readGeminiAssessmentResponse(res2, {
+          model: usedModel,
+          imageWidth,
+          imageHeight,
+          question,
+          armTimeout: () => armTimeout(controller2),
+          onProgress
+        });
+        assessmentCall = turn2.assessmentCall || null;
+      }
+    } catch {
+      /* turn 1 annotations still usable */
+    } finally {
+      clearTimeout(timeoutId);
+      unlink2();
     }
   }
 
@@ -450,9 +676,9 @@ export async function assessHandwritingWithGemini({
   let parsedAssessment = assessmentCall ? assessmentCall.args : null;
 
   // Graceful fallback: if a model returned plain JSON text instead of function calls
-  if (!parsedAssessment) {
+  if (!parsedAssessment && turn1.plainText) {
     try {
-      const rawText = extractGeminiJsonText(data);
+      const rawText = stripJsonFences(turn1.plainText);
       if (rawText) parsedAssessment = JSON.parse(rawText);
     } catch {
       /* handled below */

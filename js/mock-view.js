@@ -495,6 +495,9 @@ export function renderMockWorkbench(main, focusTarget = null) {
     ]);
   });
 
+  let activeAiAbort = null;
+  const aiStreamSlot = el('div', { class: 'ai-stream-slot', hidden: true });
+
   const aiBtn = el('button', {
     type: 'button',
     id: 'btn-ai-assess',
@@ -511,26 +514,114 @@ export function renderMockWorkbench(main, focusTarget = null) {
         showToast('Add your Gemini API key above to enable AI handwriting grading (or use Check Answers offline).');
         return;
       }
+      if (activeAiAbort) {
+        activeAiAbort.abort();
+      }
+      const abortCtrl = new AbortController();
+      activeAiAbort = abortCtrl;
+
       aiBtn.disabled = true;
-      aiBtn.textContent = 'Reading & annotating…';
+      aiBtn.textContent = 'Reviewing live…';
+
+      const statusBadge = el('span', { class: 'lab-badge ai-stream-badge', text: 'Starting review…' });
+      const modelTag = el('span', { class: 'mono ai-stream-model', text: '' });
+      const stopBtn = el('button', {
+        type: 'button',
+        class: 'text-btn ai-stream-stop',
+        text: 'Stop',
+        onClick: () => abortCtrl.abort()
+      });
+      const thoughtBox = el('p', { class: 'ai-stream-thought', hidden: true });
+      const toolLog = el('ul', { class: 'ai-stream-log', hidden: true });
+
+      aiStreamSlot.replaceChildren(
+        el('div', { class: 'reveal-block ai-stream-card', id: 'mock-ai-stream', role: 'status', 'aria-live': 'polite' }, [
+          el('div', { class: 'card-meta-row ai-stream-head' }, [
+            el('div', { class: 'ai-stream-title-row' }, [
+              el('span', { class: 'ai-stream-pulse', 'aria-hidden': 'true' }),
+              statusBadge,
+              modelTag
+            ]),
+            stopBtn
+          ]),
+          thoughtBox,
+          toolLog
+        ])
+      );
+      aiStreamSlot.hidden = false;
+
       const requestKey = key;
       const exported = pencilPad.toPngExport();
+      let liveToolCount = 0;
+
       const res = await assessHandwritingWithGemini({
         pngDataUrl: exported.pngDataUrl,
         imageWidth: exported.width,
         imageHeight: exported.height,
         question: q,
-        userTypedAnswers: mockState.answers.get(requestKey) || {}
+        userTypedAnswers: mockState.answers.get(requestKey) || {},
+        signal: abortCtrl.signal,
+        onProgress: (ev) => {
+          if (activeAiAbort !== abortCtrl) return;
+          if (!window.location.hash.startsWith('#mock') || getActiveQuestion().key !== requestKey) return;
+
+          if (ev.model) modelTag.textContent = ev.model;
+
+          if (ev.phase === 'connecting' || ev.phase === 'retry' || ev.phase === 'fallback' || ev.phase === 'summarizing') {
+            statusBadge.textContent = ev.message || 'Reviewing…';
+          } else if (ev.phase === 'thinking') {
+            statusBadge.textContent = liveToolCount > 0 ? `Annotating (${liveToolCount})…` : 'Inspecting handwriting…';
+            const cleanThought = String(ev.thoughtText || '')
+              .replace(/\*\*/g, '')
+              .replace(/\s+/g, ' ')
+              .trim();
+            if (cleanThought) {
+              thoughtBox.hidden = false;
+              thoughtBox.textContent = cleanThought.length > 180 ? `…${cleanThought.slice(-179)}` : cleanThought;
+            }
+          } else if (ev.phase === 'tool') {
+            liveToolCount = ev.annotations?.length || liveToolCount + 1;
+            statusBadge.textContent = `Annotating scratchpad (${liveToolCount})…`;
+            if (ev.overlay) {
+              mockState.overlayVisible.set(requestKey, true);
+              pencilPad.setOverlay(ev.overlay, true);
+            }
+            const tone = ev.toolCall?.args?.tone || 'neutral';
+            toolLog.hidden = false;
+            toolLog.appendChild(
+              el('li', { class: `ai-stream-item is-${tone}` }, [
+                el('span', { class: 'ai-stream-dot', 'aria-hidden': 'true' }),
+                el('span', { text: ev.label || 'Updated scratchpad overlay' })
+              ])
+            );
+          } else if (ev.phase === 'assessment') {
+            statusBadge.textContent = 'Finalizing grade and feedback…';
+            toolLog.hidden = false;
+            toolLog.appendChild(
+              el('li', { class: 'ai-stream-item is-neutral' }, [
+                el('span', { class: 'ai-stream-dot', 'aria-hidden': 'true' }),
+                el('span', { text: ev.label || 'Finalizing grade and next steps' })
+              ])
+            );
+          }
+        }
       });
+
+      if (activeAiAbort === abortCtrl) activeAiAbort = null;
+
       // Route & question guard ([S4]): never clobber another view if user navigated away mid-request
       const stillOnMock = window.location.hash.startsWith('#mock');
       const stillSameKey = getActiveQuestion().key === requestKey;
       if (!res.ok) {
         if (stillOnMock && stillSameKey) {
+          aiStreamSlot.hidden = true;
+          aiStreamSlot.replaceChildren();
           aiBtn.disabled = false;
           aiBtn.textContent = 'Assess Handwriting (AI)';
         }
-        showToast(res.error, { persist: true });
+        if (res.code !== 'ABORTED') {
+          showToast(res.error, { persist: true });
+        }
         return;
       }
       mockState.aiResults.set(requestKey, res.result);
@@ -587,7 +678,8 @@ export function renderMockWorkbench(main, focusTarget = null) {
           el('span', { class: 'mono', text: `Scribble Score: ${scoreInfo.earned} / ${scoreInfo.max} marks` })
         ])
       : null,
-    actionRow
+    actionRow,
+    aiStreamSlot
   ]);
 
   if (aiResult) {

@@ -3067,6 +3067,85 @@ body.pencil-fullscreen-open .mock-canvas-col {
   margin-bottom: 0;
 }
 
+.ai-stream-card {
+  margin-top: var(--sp-3);
+  border-color: color-mix(in oklab, var(--accent) 34%, var(--border));
+}
+
+.ai-stream-head {
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.ai-stream-title-row {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.ai-stream-pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: ai-pulse 1.2s ease-in-out infinite;
+  flex: 0 0 auto;
+}
+
+@keyframes ai-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.88); }
+  50% { opacity: 1; transform: scale(1.12); }
+}
+
+.ai-stream-model {
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+}
+
+.ai-stream-stop {
+  min-height: 30px;
+  padding: 2px 8px;
+  font-size: 0.78rem;
+}
+
+.ai-stream-thought {
+  margin: var(--sp-2) 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--ink-muted);
+  font-style: italic;
+}
+
+.ai-stream-log {
+  list-style: none;
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-stream-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8125rem;
+  color: var(--ink);
+}
+
+.ai-stream-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  flex: 0 0 auto;
+}
+
+.ai-stream-item.is-correct .ai-stream-dot { background: var(--green); }
+.ai-stream-item.is-error .ai-stream-dot { background: var(--crimson); }
+.ai-stream-item.is-hint .ai-stream-dot { background: var(--amber); }
+
 @media (max-width: 640px) {
   .pencil-stage {
     height: 360px;
