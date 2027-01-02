@@ -164,7 +164,7 @@ function corsHeaders(request) {
   return {
     'Access-Control-Allow-Origin': allow,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-goog-api-key',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin'
   };
@@ -860,6 +860,65 @@ async function handleApi(request, env, url) {
       theme,
       updatedAt: nowIso
     });
+  }
+
+  // POST /api/gemini/<model>:(streamGenerateContent|generateContent)
+  // Stateless pass-through streaming proxy so iOS Safari makes same-origin requests
+  // with zero CORS preflight and Cloudflare-to-Google edge peering.
+  // The user's BYOK x-goog-api-key is forwarded in memory only (never logged or stored).
+  const geminiMatch = url.pathname.match(/^\/api\/gemini\/([a-z0-9.-]+):(streamGenerateContent|generateContent)$/);
+  if (geminiMatch && request.method === 'POST') {
+    const [, model, action] = geminiMatch;
+    const ALLOWED_GEMINI_MODELS = new Set([
+      'gemini-helium',
+      'gemini-3.8-flash',
+      'gemini-3.5-flash-lite',
+      'gemini-4-hydrogen',
+      'gemini-4-neon',
+      'gemini-2.5-flash'
+    ]);
+    if (!ALLOWED_GEMINI_MODELS.has(model)) {
+      return jsonResponse(request, 400, { ok: false, error: 'Unsupported Gemini model.' });
+    }
+    const rl = await checkRateLimit(request, env, 'gemini_proxy', 40, 900);
+    if (!rl.ok) {
+      return jsonResponse(request, 429, { ok: false, error: 'Too many AI requests. Wait a moment and retry.' }, { 'Retry-After': String(rl.retryAfter) });
+    }
+    const apiKey = (request.headers.get('x-goog-api-key') || '').trim();
+    if (!apiKey || apiKey.length < 20 || apiKey.length > 160) {
+      return jsonResponse(request, 401, { ok: false, error: 'Missing or invalid Gemini API key header.' });
+    }
+    const contentLength = Number(request.headers.get('Content-Length') || '0');
+    if (contentLength > 4_194_304) {
+      return jsonResponse(request, 413, { ok: false, error: 'Request payload too large (max 4 MB).' });
+    }
+
+    const upstreamQuery = action === 'streamGenerateContent' ? '?alt=sse' : '';
+    const upstreamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:${action}${upstreamQuery}`;
+
+    try {
+      const upstreamRes = await fetch(upstreamUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
+        body: request.body
+      });
+      const resHeaders = new Headers({
+        'Content-Type': upstreamRes.headers.get('Content-Type') || (action === 'streamGenerateContent' ? 'text/event-stream; charset=utf-8' : 'application/json; charset=utf-8'),
+        'Cache-Control': 'no-store',
+        ...SECURITY_HEADERS,
+        ...corsHeaders(request)
+      });
+      return new Response(upstreamRes.body, {
+        status: upstreamRes.status,
+        statusText: upstreamRes.statusText,
+        headers: resHeaders
+      });
+    } catch {
+      return jsonResponse(request, 502, { ok: false, error: 'Upstream Gemini API connection failed. Please retry.' });
+    }
   }
 
   return jsonResponse(request, 404, { ok: false, error: 'API endpoint not found.' });

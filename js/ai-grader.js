@@ -9,6 +9,19 @@ import { normalizeAnnotationCalls } from './pencil-overlay.js';
 
 const API_KEY_STORAGE = 'elec0137.geminiKey.v1';
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const WORKER_PROXY_ORIGIN = 'https://study.matheuswisniewski.com';
+
+export function getGeminiApiBase() {
+  if (typeof window !== 'undefined' && window.location) {
+    if (window.location.origin === WORKER_PROXY_ORIGIN) {
+      return '/api/gemini';
+    }
+    if (window.location.origin === 'https://matheuswisniewski.github.io') {
+      return `${WORKER_PROXY_ORIGIN}/api/gemini`;
+    }
+  }
+  return GEMINI_API_BASE;
+}
 // Current free-tier multimodal models (Dec 2026); strongest handwriting vision first, auto-fallback on 404/429
 export const GEMINI_MODELS = [
   'gemini-helium',
@@ -476,7 +489,7 @@ export async function assessHandwritingWithGemini({
   for (let i = 0; i < GEMINI_MODELS.length; i++) {
     const model = GEMINI_MODELS[i];
     usedModel = model;
-    const endpoint = `${GEMINI_API_BASE}/${model}:streamGenerateContent?alt=sse`;
+    const endpoint = `${getGeminiApiBase()}/${model}:streamGenerateContent?alt=sse`;
     onProgress?.({ phase: 'connecting', model, message: `Connecting to ${model}…` });
 
     // Retry once on transient mobile/Safari network drops (e.g. "Load failed")
@@ -644,7 +657,7 @@ export async function assessHandwritingWithGemini({
     const unlink2 = linkExternalSignal(controller2);
     armTimeout(controller2);
     try {
-      const res2 = await fetch(`${GEMINI_API_BASE}/${usedModel}:streamGenerateContent?alt=sse`, {
+      const res2 = await fetch(`${getGeminiApiBase()}/${usedModel}:streamGenerateContent?alt=sse`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -907,7 +920,7 @@ export async function askGeminiTutor({ card, variantData = null, history = [], o
   for (let i = 0; i < GEMINI_MODELS.length; i++) {
     const model = GEMINI_MODELS[i];
     usedModel = model;
-    const endpoint = `${GEMINI_API_BASE}/${model}:streamGenerateContent?alt=sse`;
+    const endpoint = `${getGeminiApiBase()}/${model}:streamGenerateContent?alt=sse`;
     activeController = new AbortController();
     timedOut = false;
     unlinkSignal = linkExternalSignal(activeController);
