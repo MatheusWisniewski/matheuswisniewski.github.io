@@ -17,6 +17,7 @@ const order = [
   'js/ai-grader.js',
   'js/markdown.js',
   'js/card-tutor.js',
+  'js/cloud-sync.js',
   'js/mock-view.js',
   'weeks/w1.js',
   'weeks/w2.js',

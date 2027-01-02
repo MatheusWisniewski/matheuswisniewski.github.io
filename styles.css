@@ -4618,6 +4618,114 @@ body.has-thumb-bar .toast-region {
   padding: 0 var(--sp-5);
 }
 
+/* ---------- Cloud Sync Account Button & Modal ---------- */
+.sync-account-btn {
+  position: relative;
+}
+
+.sync-account-btn.is-signed-in::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--green);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.sync-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 260;
+  display: grid;
+  place-items: center;
+  padding: var(--sp-4);
+  background: rgb(15 14 12 / 0.56);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.sync-modal-card {
+  width: min(440px, 100%);
+  padding: var(--sp-6);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.sync-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+
+.sync-modal-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.sync-modal-copy {
+  margin: 0 0 var(--sp-4);
+  color: var(--ink-muted);
+  font-size: 0.9375rem;
+}
+
+.sync-mode-seg {
+  width: 100%;
+  margin-bottom: var(--sp-4);
+}
+
+.sync-mode-seg .seg-btn {
+  flex: 1 1 0;
+}
+
+.sync-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.sync-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.sync-modal-error {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--surface-crimson);
+  color: var(--crimson);
+  font-size: 0.875rem;
+  font-weight: 550;
+}
+
+.sync-submit-btn {
+  width: 100%;
+  margin-top: var(--sp-1);
+}
+
+.sync-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.sync-modal-actions .btn {
+  flex: 1 1 0;
+}
+
 /* ---------- Print CSS (1-page Formula & Summary Sheet) ---------- */
 @media print {
   .top-bar,

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com; object-src 'none'; base-uri 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com https://study.matheuswisniewski.com; object-src 'none'; base-uri 'self';" />
   <meta name="description" content="Interactive visual concept labs, verified tutorial calculations, Apple Pencil Pro mock exercises, and offline spaced-repetition review deck for UCL ELEC0137 Cloud, Data Centres and Edge Computing." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -39,6 +39,12 @@
       <div class="utility-actions">
         <span id="exam-countdown" class="countdown-chip" aria-live="polite"></span>
         <span id="offline-status" class="status-chip" title="App cache &amp; connection status">Checking…</span>
+        <button type="button" id="sync-account-btn" class="icon-btn sync-account-btn" aria-label="Cloud sync account" title="Sign in to sync across devices">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 21a8 8 0 0 0-16 0"></path>
+            <circle cx="12" cy="8" r="4"></circle>
+          </svg>
+        </button>
         <button type="button" id="sw-update-btn" class="icon-btn" aria-label="Check for app updates" title="Check for app updates &amp; reload">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>

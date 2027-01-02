@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'elec0137-v29';
+const CACHE_VERSION = 'elec0137-v30';
 const NAV_TIMEOUT_MS = 2500;
 
 const PRECACHE_ASSETS = [
@@ -33,6 +33,7 @@ const PRECACHE_ASSETS = [
   './js/ai-grader.js',
   './js/markdown.js',
   './js/card-tutor.js',
+  './js/cloud-sync.js',
   './js/mock-view.js',
   './weeks/index.js',
   './weeks/w1.js',
@@ -87,6 +88,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
 
   // Navigation requests: network-first with 2.5s lie-fi timeout, fallback to cached index.html
   if (event.request.mode === 'navigate') {

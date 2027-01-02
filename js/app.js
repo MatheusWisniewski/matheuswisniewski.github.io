@@ -21,6 +21,13 @@ import {
 } from './ui.js';
 import { renderMockWorkbench, teardownMockWorkbench } from './mock-view.js';
 import { openCardTutor, closeCardTutor, isCardTutorOpen } from './card-tutor.js';
+import {
+  getAuthSession,
+  onAuthChange,
+  syncWithCloud,
+  scheduleCloudSync,
+  openSyncModal
+} from './cloud-sync.js';
 
 let appState = loadState();
 let reviewFilter = 'due'; // synced to URL hash: #review?filter=...
@@ -136,13 +143,35 @@ function formatDays(n) {
   return `${n} ${plural(n, 'day')}`;
 }
 
-function persist(nextState) {
+function getSyncCallbacks() {
+  return {
+    getLocalState: () => appState,
+    applyMergedState: ({ cards, theme }) => {
+      const nextCards = cards && typeof cards === 'object' ? cards : appState.cards;
+      const nextTheme = ['system', 'light', 'dark'].includes(theme) ? theme : appState.theme;
+      const changed = JSON.stringify(nextCards) !== JSON.stringify(appState.cards) || nextTheme !== appState.theme;
+      if (!changed) return;
+      appState = { ...appState, cards: nextCards, theme: nextTheme };
+      saveState(appState);
+      applyTheme(appState.theme);
+      reviewSessionFilter = null;
+      updateGlobalChrome();
+      const parsed = parseHash();
+      if (parsed.view === 'home') renderHome(document.getElementById('main-content'));
+    }
+  };
+}
+
+function persist(nextState, { skipCloudSync = false } = {}) {
   appState = nextState;
   const res = saveState(appState);
   if (!res.ok) {
     showToast(`Could not save locally (${res.error}). Export a JSON backup to keep progress.`, { persist: true });
   }
   updateGlobalChrome();
+  if (!skipCloudSync) {
+    scheduleCloudSync(getSyncCallbacks());
+  }
 }
 
 function resolveTheme(pref) {
@@ -497,22 +526,27 @@ function renderHome(main) {
     ])
   );
 
-  // Backup + offline card
-  const stale = isBackupStale();
+  // Cloud sync + offline backup card
+  const session = getAuthSession();
+  const stale = !session && isBackupStale();
   const backupDays = getBackupDaysAgo();
-  const backupLine = appState.lastBackupUtc
-    ? `Last backup ${backupDays === 0 ? 'today' : `${formatDays(backupDays)} ago`}.`
-    : 'No backup yet.';
+  const backupLine = session
+    ? `Signed in as ${session.username}. Progress syncs automatically across your devices when online.`
+    : `${appState.lastBackupUtc ? `Last backup ${backupDays === 0 ? 'today' : `${formatDays(backupDays)} ago`}.` : 'No backup yet.'} Sign in to sync across iPhone and iPad, or export a JSON backup.`;
   shell.appendChild(
     el('section', { class: stale ? 'backup-card is-stale' : 'backup-card', 'aria-labelledby': 'home-backup-title' }, [
       el('span', { class: stale ? 'action-icon is-amber' : 'action-icon' }, [icon(ICONS.shield)]),
       el('div', { class: 'backup-copy' }, [
-        el('h2', { id: 'home-backup-title', text: 'Progress lives on this iPad' }),
-        el('p', {
-          text: `${backupLine} Add the app to your Home Screen so it works offline, and export a backup before you travel.`
-        })
+        el('h2', { id: 'home-backup-title', text: session ? 'Cloud sync active' : 'Sync & offline backup' }),
+        el('p', { text: backupLine })
       ]),
       el('div', { class: 'backup-actions' }, [
+        el('button', {
+          type: 'button',
+          class: session ? 'btn' : 'btn btn-primary',
+          text: session ? 'Account' : 'Sign in',
+          onClick: () => openSyncModal(getSyncCallbacks())
+        }),
         el('button', { type: 'button', class: stale ? 'btn btn-primary' : 'btn', text: 'Export', onClick: triggerExportJson }),
         el('button', {
           type: 'button',
@@ -1744,10 +1778,37 @@ function bootstrap() {
     else window.addEventListener('resize', syncTopbar);
   }
 
+  // Cloud sync account button & automatic background sync
+  const syncBtn = document.getElementById('sync-account-btn');
+  const syncAccountIcon = (session) => {
+    if (!syncBtn) return;
+    syncBtn.classList.toggle('is-signed-in', Boolean(session));
+    syncBtn.title = session ? `Signed in as ${session.username} (Cloud sync active)` : 'Sign in to sync across devices';
+    syncBtn.setAttribute('aria-label', syncBtn.title);
+  };
+  syncAccountIcon(getAuthSession());
+  onAuthChange((session) => {
+    syncAccountIcon(session);
+    if (parseHash().view === 'home') renderHome(document.getElementById('main-content'));
+  });
+  syncBtn?.addEventListener('click', () => openSyncModal(getSyncCallbacks()));
+
+  window.addEventListener('online', () => {
+    if (getAuthSession()) syncWithCloud({ ...getSyncCallbacks(), quiet: true });
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && getAuthSession()) {
+      syncWithCloud({ ...getSyncCallbacks(), quiet: true });
+    }
+  });
+
   window.addEventListener('hashchange', route);
   registerKeyboardShortcuts();
   route();
   initOfflineSupport();
+  if (getAuthSession()) {
+    syncWithCloud({ ...getSyncCallbacks(), quiet: true });
+  }
 }
 
 bootstrap();

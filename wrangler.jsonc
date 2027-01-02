@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "elec0137-study",
+  "main": "worker/index.js",
+  "compatibility_date": "2027-01-02",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "routes": [
+    {
+      "pattern": "study.matheuswisniewski.com",
+      "custom_domain": true
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "elec0137-study-db",
+      "database_id": "42cfc633-7651-4130-9bd8-07f09966ed0c"
+    }
+  ]
+}
